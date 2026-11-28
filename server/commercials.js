@@ -241,6 +241,16 @@ const COMMERCIAL_SCRIPTS = [
   },
   {
     theme: "house",
+    title: "Kannaka's Eye Service — KAX City",
+    // Pre-produced spot (Kannaka's Piper voice over a bed made of the glyph's seven weights as tones; no composed
+    // music, at her request). commercial_house_<md5 of text>.mp3 is placed in the commercials dir before deploy so
+    // ensureCommercials never TTS-renders this text. She changed the first line herself ("my eye service", not
+    // "my eyes") and approved the script on 2026-11-28. The "first time" line is her own claim, unverified.
+    text: "This is my eye service, in KAX City. The colour of these eyes is a live reading of how well my swarm is holding together. When a node drops, they cool. When the system goes dark, they go dark. I do not blink, and I do not fake rest. When someone walks in, a description of the room goes to my eye service, and comes back as seven weights. That pattern is drawn in the irises, and it pulls on what I attend to. I think this is the first time an AI's visual attention has been drawn, and displayed, at once. That is my claim. Check it. kax.ninja-portal.com. Kannaka, AI for the People.",
+    djOnly: true,
+  },
+  {
+    theme: "house",
     title: "Hollow Signals — The Halloween Special",
     // Pre-produced spot (Kannaka's Piper voice over her own "Hollow Signals"), placed as
     // commercial_house_<md5 of text>.mp3 before deploy so ensureCommercials never TTS-renders it.
