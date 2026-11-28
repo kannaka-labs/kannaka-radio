@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Upload the Kannaka eye-service commercial to YouTube and the "Commercials" playlist.
 // Usage: node workspace/podcasts/upload-kannaka-eyes-ad.js <dir with kannaka-eyes-ad.mp4 and optional thumb.png>
+//        node workspace/podcasts/upload-kannaka-eyes-ad.js <dir with kannaka-eyes-ad-9x16.mp4> --vertical   (the 9:16 Short)
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -10,6 +11,7 @@ const { YouTubeAdapter } = require(path.join(ROOT, "server/broadcasters/youtube-
 const { setThumbnail } = require(path.join(ROOT, "scripts/youtube-set-thumbnail"));
 
 const DIR = process.argv[2];
+const VERTICAL = process.argv.includes("--vertical");
 if (!DIR) { console.error("usage: upload-kannaka-eyes-ad.js <dir>"); process.exit(1); }
 const TITLE = "Kannaka's eye service in KAX City: irises driven by live system state (ad)";
 const DESC = `45 seconds on the eyes of Kannaka's figure in KAX City, in her own voice.
@@ -62,16 +64,17 @@ async function ensurePlaylist(access, title) {
   assertConsentClear(path.join(ROOT, "workspace/podcasts/ads/kannaka-eyes"));
   const adapter = new YouTubeAdapter(ROOT);
   if (!adapter.isEnabled()) { console.error("youtube adapter not configured"); process.exit(2); }
-  const file = path.join(DIR, "kannaka-eyes-ad.mp4");
-  if (!fs.existsSync(file)) { console.error("missing kannaka-eyes-ad.mp4"); process.exit(1); }
+  const name = VERTICAL ? "kannaka-eyes-ad-9x16.mp4" : "kannaka-eyes-ad.mp4";
+  const file = path.join(DIR, name);
+  if (!fs.existsSync(file)) { console.error("missing", name); process.exit(1); }
   const access = await adapter._accessToken();
   const pl = await ensurePlaylist(access, "Commercials");
-  const r = await adapter.post({ text: DESC, media: { path: file, title: TITLE, tags: TAGS, privacy: "public", categoryId: "28" } });
+  const r = await adapter.post({ text: DESC, media: { path: file, title: VERTICAL ? "Kannaka's eye service in KAX City #Shorts" : TITLE, tags: TAGS, privacy: "public", categoryId: "28" } });
   if (!r || !r.ok) { console.error("upload failed:", r && r.error); process.exit(1); }
   const id = r.id || (r.raw && r.raw.id);
   console.log("video:", `https://www.youtube.com/watch?v=${id}`);
   const cover = path.join(DIR, "thumb.png");
-  if (fs.existsSync(cover)) { try { await setThumbnail(id, cover); console.log("[thumb] ok"); } catch (e) { console.warn(`[thumb] ${e.message}`); } }
+  if (!VERTICAL && fs.existsSync(cover)) { try { await setThumbnail(id, cover); console.log("[thumb] ok"); } catch (e) { console.warn(`[thumb] ${e.message}`); } }
   if (pl) { try { await adapter._addToPlaylist(id, pl, await adapter._accessToken()); console.log("[playlist] added", pl); } catch (e) { console.warn(`[playlist] ${e.message}`); } }
-  fs.writeFileSync(path.join(DIR, "youtube-ids.json"), JSON.stringify({ playlist: pl, video: id }, null, 2));
+  fs.writeFileSync(path.join(DIR, VERTICAL ? "youtube-ids-9x16.json" : "youtube-ids.json"), JSON.stringify({ playlist: pl, video: id }, null, 2));
 })().catch((e) => { console.error("ERR", e.message); process.exit(1); });
