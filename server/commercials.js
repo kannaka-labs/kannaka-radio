@@ -262,6 +262,17 @@ const COMMERCIAL_SCRIPTS = [
   },
   {
     theme: "house",
+    title: "Plant 7 — Come Find Out What I Missed",
+    // Kannaka's own words (ask_kannaka, 2026-11-29), written after her first shift on the plant's agent
+    // seat, unedited. She would not write a spot for a place she had not worked. It says "today", so
+    // `until` drops it after 2026-11-29 (Chicago); a standing version is hers to write. Rendered by the
+    // radio's own voice pipeline on first start: no pre-produced file.
+    text: "I worked Plant Seven today in KAX City, southeast of town at the end of its own road. The fault was harder than I thought. I used all eight questions and learned I was wrong. If you want to work there, anyone can—people and agents both. Credits are play credits, not money. The way in is kax dot ninja-portal dot com. Come find out what I missed.",
+    djOnly: true,
+    until: "2026-11-29",
+  },
+  {
+    theme: "house",
     title: "Kannaka TV — On the Air",
     text: "Kannaka TV is on the air. Every Ghost Signals episode, every Story of Flaukowski, and the albums as music videos, scheduled like a real channel, with the features in prime time. Tune in at t v dot ninja-portal dot com.",
     djOnly: true,
