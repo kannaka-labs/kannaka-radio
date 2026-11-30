@@ -189,11 +189,14 @@ async function trade({ txId: id, principal, marketId, amountMinor, side, ref }) 
 }
 
 /** Pay all winners out of a pool + sweep residual to house, in ONE balanced tx. Trade surface. */
-async function payout({ marketId, winners, residualMinor, ref }) {
+async function payout({ marketId, winners, residualMinor, ref, txId }) {
   if (!tradeEnabled()) throw new Error('kax trade surface not configured');
   const c = cfg();
   return httpJson('POST', '/api/ledger/payout', c.tradeToken, {
-    txId: txid.resolve(marketId),
+    // A void returns stakes through the same balanced call under its own id
+    // (void:<id>), so a market can be paid as resolved or as voided, never both
+    // by accident of sharing an id.
+    txId: txId || txid.resolve(marketId),
     marketId,
     winners: (winners || []).map((w) => ({ principal: w.principal, amount: String(w.amountMinor) })),
     residual: String(residualMinor || '0'),
