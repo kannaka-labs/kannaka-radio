@@ -258,6 +258,27 @@ class GhostSignalsHub {
     return !!proposer && this._selfDealKey(trader_id) === this._selfDealKey(proposer);
   }
 
+  /** True once a market's own trading close (metadata.tradingClosesAt) has passed. Inert on markets without one. */
+  _tradingClosed(market, nowMs = Date.now()) {
+    const at = market && market.metadata && market.metadata.tradingClosesAt;
+    if (typeof at !== 'string') return false;
+    const ms = Date.parse(at);
+    return Number.isFinite(ms) && nowMs >= ms;
+  }
+
+  /**
+   * True when `trader_id` is on this market's barred list (metadata.barred, set
+   * by whoever opened it). Compared like the self-deal check, so obc:X and
+   * kax:agent:X are one operator. Inert on markets without a list. It does not
+   * know who owns an agent: an owner's other agents are not caught here.
+   */
+  _isBarred(market, trader_id) {
+    const barred = market && market.metadata && market.metadata.barred;
+    if (!Array.isArray(barred) || barred.length === 0) return false;
+    const key = this._selfDealKey(trader_id);
+    return barred.some((b) => this._selfDealKey(b) === key);
+  }
+
   /**
    * Sum of subsidy (minor units) escrowed into ledger-backed markets created at
    * or after `sinceIso` — the rolling-window spend for the escrow budget backstop.
@@ -707,6 +728,21 @@ class GhostSignalsHub {
     if (metadata !== undefined && metadata !== null) {
       if (typeof metadata !== 'object' || Array.isArray(metadata)) throw new Error('metadata must be an object');
       if (JSON.stringify(metadata).length > MAX_METADATA_BYTES) throw new Error(`metadata must serialise to <= ${MAX_METADATA_BYTES} bytes`);
+      // tradingClosesAt: the instant after which no trade is taken, though the
+      // market stays open until the oracle settles it. A market about a period
+      // whose data is published as it goes must stop trading before that period
+      // begins, or its subsidy is paid to whoever reads the data first.
+      if (metadata.tradingClosesAt !== undefined && metadata.tradingClosesAt !== null &&
+          (typeof metadata.tradingClosesAt !== 'string' || !Number.isFinite(Date.parse(metadata.tradingClosesAt)))) {
+        throw new Error('metadata.tradingClosesAt must be an ISO-8601 instant');
+      }
+      // barred: principals who may not trade this market because they can know
+      // its outcome ahead of everybody else.
+      if (metadata.barred !== undefined && metadata.barred !== null &&
+          (!Array.isArray(metadata.barred) || metadata.barred.length > 32 ||
+           !metadata.barred.every((b) => typeof b === 'string' && b.trim() && b.length <= 128))) {
+        throw new Error('metadata.barred must be a list of at most 32 principals');
+      }
       const missing = unanswerableBy(question, metadata);
       if (missing) {
         throw new Error(`question asks about "${missing}" but the market's own metadata leaves it null — unanswerable, not opened`);
@@ -894,6 +930,12 @@ class GhostSignalsHub {
     if (this._isSelfDeal(market, trader_id)) {
       throw new Error('self-dealing blocked: the proposer of a prediction may not trade on its market');
     }
+    if (this._isBarred(market, trader_id)) {
+      throw new Error('barred: this trader may not trade on this market');
+    }
+    if (this._tradingClosed(market)) {
+      throw new Error(`trading closed at ${market.metadata.tradingClosesAt}; the market is waiting to be settled`);
+    }
 
     // A market that was created ledger-backed holds REAL credits in a KAX pool.
     // If the KAX env is later unset, _isLabsLedger() reads false and this call
@@ -1037,10 +1079,16 @@ class GhostSignalsHub {
     const market = await this.getMarket(market_id);
     if (!market) throw new Error('market not found');
     if (market.resolved) throw new Error('already resolved');
+    if (typeof reason !== 'string' || !reason.trim()) throw new Error('reason must be a short string');
     // A ledger-backed market's money lives on KAX; refunding it out of SQLite
-    // play capital would mint credits. Those are voided through the ledger.
-    if (this._isLabsLedger(market)) {
-      throw new Error('ledger-backed market: void it through the ledger, not play capital');
+    // play capital would mint credits. It is voided through the ledger, and the
+    // branch is on how the market was CREATED, not on today's config: with the
+    // KAX env unset this must refuse, never fall through to play capital.
+    if (market.ledger_backed) {
+      if (!kax.tradeEnabled() || !kax.readEnabled()) {
+        throw new Error('ledger-backed market: KAX trade and read surfaces not configured — refusing to void it with play capital');
+      }
+      return this._voidMarketLedger({ market_id, reason });
     }
     const method = `void:${String(reason).slice(0, 26)}`;
     return this._serializeTx(async () => {
@@ -1081,6 +1129,98 @@ class GhostSignalsHub {
         throw e;
       }
     });
+  }
+
+  /**
+   * Void a ledger-backed market: every trader gets back exactly what they paid
+   * and the subsidy goes back to the house, in ONE balanced KAX transaction
+   * (txId void:<id>, idempotent). Same shape as _resolveMarketLedger: freeze
+   * with the single flip first (so a void and a resolve can never both pay),
+   * then post; a failed or ambiguous post leaves state='voiding' for the
+   * reconciler. Nobody is scored.
+   *
+   * Only what the committed trades funded is moved. Anything else in the pool
+   * (a debit that landed for a trade that never committed) is left for the
+   * trade reconciler, which refunds it from the pool by its own id.
+   */
+  async _voidMarketLedger({ market_id, reason }) {
+    const method = `void:${String(reason).slice(0, 26)}`;
+    return this._serializeMarket(market_id, async () => {
+      const cur = await this.getMarket(market_id);
+      if (!cur) throw new Error('market not found');
+      if (cur.resolved) throw new Error('already resolved');
+      if (cur.state === 'pending_escrow') {
+        throw new Error('market escrow is still being reconciled; void it once it has opened or been refused');
+      }
+      if (cur.state === 'voided') {
+        // Its escrow was refused: never funded, never opened, never traded.
+        // There is nothing to return; close the row so it stops reading as live.
+        const u = await this._serializeTx(() => this._run(
+          `UPDATE markets SET resolved = 1, resolved_outcome = NULL, resolved_at = CURRENT_TIMESTAMP, resolution_method = 'void:unfunded'
+            WHERE id = ? AND resolved = 0 AND state = 'voided'`,
+          [market_id],
+        ));
+        if (u.changes === 0) throw new Error('already resolved');
+        const out = { ok: true, market_id, voided: true, settled: true, method: 'void:unfunded', traders: 0, refundedMinor: '0' };
+        this.broadcast({ type: 'gs_market_voided', data: { market_id, reason: 'unfunded', traders: 0, refundedMinor: '0', ledger: true } });
+        return out;
+      }
+      const flip = await this._serializeTx(() => this._run(
+        `UPDATE markets SET resolved = 1, resolved_outcome = NULL, resolved_at = CURRENT_TIMESTAMP, resolution_method = ?, state = 'voiding'
+          WHERE id = ? AND resolved = 0 AND state NOT IN ('pending_escrow', 'voided')`,
+        [method, market_id],
+      ));
+      if (flip.changes === 0) throw new Error('already resolved');
+
+      // Trading is frozen (every trade path requires resolved = 0).
+      const { refunds, residual, refundedMinor } = await this._computeVoid(market_id, cur.subsidy_minor);
+      const r = await this._postVoid(market_id, refunds, residual);
+      const settled = !!(r && r.ok);
+      if (settled) await this._setMarketState(market_id, 'voided');
+      const out = { ok: true, market_id, voided: true, settled, method, traders: refunds.length, refundedMinor: refundedMinor.toString() };
+      this.broadcast({ type: 'gs_market_voided', data: { market_id, reason, traders: refunds.length, refundedMinor: out.refundedMinor, ledger: true, settled } });
+      return out;
+    });
+  }
+
+  /** What a void returns: each trader the sum of what their committed trades cost, and the subsidy to the house. */
+  async _computeVoid(market_id, subsidy_minor) {
+    const rows = await this._all(`SELECT trader_id, cost_minor FROM trades WHERE market_id = ? AND cost_minor IS NOT NULL`, [market_id]);
+    const paid = new Map();
+    for (const r of rows) paid.set(r.trader_id, (paid.get(r.trader_id) || 0n) + BigInt(r.cost_minor));
+    // Sorted, so a re-post after a crash sends the identical body under the same id.
+    const refunds = [...paid].filter(([, v]) => v > 0n).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+      .map(([trader_id, v]) => ({ principal: kax.principalFor(trader_id), amountMinor: v.toString() }));
+    const refundedMinor = refunds.reduce((a, w) => a + BigInt(w.amountMinor), 0n);
+    return { refunds, residual: BigInt(subsidy_minor || '0'), refundedMinor };
+  }
+
+  /** Post a void's one balanced transaction. A pool that is short is refused by KAX's overdraft guard and stays 'voiding'. */
+  async _postVoid(market_id, refunds, residual) {
+    if (refunds.length === 0 && residual === 0n) return { ok: true, empty: true };
+    const r = await kax.payout({
+      marketId: market_id, winners: refunds, residualMinor: residual.toString(), ref: `void:${market_id}`, txId: kax.txid.voidMarket(market_id),
+    });
+    if (!r.ok) console.error(`gshub void ${r.definitive ? 'rejected' : 'ambiguous'} market ${market_id} (${r.status}): ${r.error}`);
+    return r;
+  }
+
+  /** Re-drive voids frozen at state='voiding' (their post failed or was ambiguous). Same shape as _reconcilePendingResolve. */
+  async _reconcilePendingVoid(report) {
+    const rows = await this._all(`SELECT id, subsidy_minor FROM markets WHERE ledger_backed = 1 AND resolved = 1 AND state = 'voiding'`);
+    for (const row of rows) {
+      await this._serializeMarket(row.id, async () => {
+        const g = await kax.getTx(kax.txid.voidMarket(row.id));
+        if (g.ok && g.result && g.result.found === true) { await this._setMarketState(row.id, 'voided'); report.voids++; return; }
+        if (g.ok && g.result && g.result.found === false) {
+          const { refunds, residual } = await this._computeVoid(row.id, row.subsidy_minor);
+          const r = await this._postVoid(row.id, refunds, residual);
+          if (r && r.ok) { await this._setMarketState(row.id, 'voided'); report.voids++; }
+          else { report.alerts++; }
+        }
+        // getTx ambiguous → leave 'voiding' for the next cycle.
+      });
+    }
   }
 
   /**
@@ -1220,6 +1360,8 @@ class GhostSignalsHub {
       const m = await this.getMarket(market_id);
       if (!m || m.resolved) throw new Error('market already resolved');
       if (m.state !== 'open') throw new Error(`market not open for trading (state=${m.state})`);
+      // Again inside the mutex: a trade that queued behind others must not land after the close.
+      if (this._tradingClosed(m)) throw new Error(`trading closed at ${m.metadata.tradingClosesAt}; the market is waiting to be settled`);
       if (outcome >= m.outcomes.length) throw new Error('outcome out of range');
       const qBefore = m.q.slice();
       const qBeforeJson = JSON.stringify(qBefore);
@@ -1457,11 +1599,12 @@ class GhostSignalsHub {
     if (!kax.tradeEnabled() || !kax.readEnabled()) return { skipped: true };
     if (this._reconciling) return { skipped: 'in-flight' };
     this._reconciling = true;
-    const report = { escrow: 0, trades: 0, resolves: 0, audited: 0, alerts: 0 };
+    const report = { escrow: 0, trades: 0, resolves: 0, voids: 0, audited: 0, alerts: 0 };
     try {
       await this._reconcilePendingEscrow(report);
       await this._reconcilePendingTrades(report);
       await this._reconcilePendingResolve(report);
+      await this._reconcilePendingVoid(report);
       await this._auditOpenPools(report);
     } catch (e) {
       console.error('gshub reconcile error:', e.message);

@@ -2044,6 +2044,17 @@ module.exports = function setupRoutes(deps) {
           .catch(sendErr);
         return;
       }
+      // Void a market the oracle could not measure: stakes go back, nobody is
+      // scored. Oracle only, like /resolve. A ledger-backed market is voided on
+      // the KAX ledger; `settled: false` means the refund is still being posted.
+      const voidMatch = parsed.pathname.match(/^\/api\/markets\/(m_[\w-]+)\/void$/);
+      if (voidMatch && req.method === "POST") {
+        if (!oracleAuthorized()) { denyOracle(); return; }
+        readJson().then(body => gsHub.voidMarket({ market_id: voidMatch[1], reason: body && body.reason !== undefined ? body.reason : "unmeasured" }))
+          .then(r => sendJson(200, r))
+          .catch(sendErr);
+        return;
+      }
       if (parsed.pathname === "/api/gshub/stats" && req.method === "GET") {
         gsHub.getHubStats()
           .then(s => sendJson(200, { ok: true, stats: s }))
