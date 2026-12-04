@@ -64,7 +64,16 @@ trap 'sudo systemctl start kannaka-memory >> "$LOG" 2>&1; trap - EXIT' EXIT
 
 # Run deep dream with chiral perturbation — now the ONLY HRM writer.
 echo "--- DREAMING (sole writer) ---" >> "$LOG"
-timeout 1800 $KANNAKA dream --mode deep --chiral 0.05 >> "$LOG" 2>&1
+# 2700 s: the particle phase outgrew 1800 s on 2026-11-07 and the dream was killed
+# every night for four weeks with nothing in the log saying so. v0.17.8 makes
+# the phase several times faster; the limit is a guard, and a kill is now logged.
+timeout 2700 $KANNAKA dream --mode deep --chiral 0.05 >> "$LOG" 2>&1
+DREAM_RC=$?
+if [ "$DREAM_RC" -eq 124 ]; then
+  echo "!! DREAM KILLED by the 2700 s limit: it did not finish (strengthen, links, dampening, coupling, promotion lost)" >> "$LOG"
+elif [ "$DREAM_RC" -ne 0 ]; then
+  echo "!! dream exited $DREAM_RC" >> "$LOG"
+fi
 
 # Kannaktopus tick (ADR-0030): grow/crawl one arm over the freshly-consolidated
 # clusters. Reads the HRM, writes only kannaktopus-arms.json (never the .hrm),
