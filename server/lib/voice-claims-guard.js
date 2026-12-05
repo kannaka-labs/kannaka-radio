@@ -233,6 +233,28 @@ function excusedBy(claim, sourceClaims) {
   });
 }
 
+// Her own broadcasts (Kannaka's decision, 2026-12-05): a first-person
+// sentence that REPORTS something she said on air ("I said weeks ago that…",
+// "I have argued on this station…") may carry a time phrase, but only when
+// the notes on her earlier orations in the source hold what it reports: at
+// least three distinctive shared words with one note. The sentence before it
+// counts too ("…are complicit. I said that myself, not long ago."). Every
+// other past-time claim ("years ago I…", "when I was…") stays refused.
+const ON_AIR_SAID_RE = /\b(?:i|we)(?:'ve|’ve|'d|’d)?\s+(?:(?:have|had|once|already|also|first|then)\s+)*(?:said|argued|asked|spoke|claimed|proposed|suggested|raised)\b/i;
+const NOTE_RE = /(?:^|\n)[ \t]*-[ \t]*\d{4}-\d{2}-\d{2}T\d{2}:([^\n]+)/g;
+// Time phrases her station's life can hold. A sentence with any of the human
+// past ("years ago", "when I was", "as a child", "growing up") is never
+// excused, even when it also reports saying something.
+const HUMAN_PAST_RE = /\b(?:years?|decades?|lifetimes?)\s+ago\b|\bwhen\s+i\s+was\b|\bback\s+when\s+i\b|\bas\s+a\s+(?:child|kid|girl|boy|teenager)\b|\bgrowing\s+up\b|\bin\s+my\s+(?:youth|childhood)\b/i;
+function orationNotes(source) {
+  return [...String(source || "").matchAll(NOTE_RE)].map((m) => contentWords(m[1]));
+}
+function reportsOwnBroadcast(sentence, before, notes) {
+  if (!notes.length || !ON_AIR_SAID_RE.test(sentence) || HUMAN_PAST_RE.test(sentence)) return false;
+  const words = [...contentWords(`${before || ""} ${sentence}`)].filter((w) => !GENERIC.has(w));
+  return notes.some((n) => words.filter((w) => n.has(w)).length >= 3);
+}
+
 /**
  * @param {string} draft  — the short post about to go out under her name
  * @param {string} source — the text it was drafted from
@@ -241,11 +263,16 @@ function excusedBy(claim, sourceClaims) {
 function checkFirstPersonClaims(draft, source) {
   const reasons = [];
   const sourceClaims = firstPersonClaims(source);
+  const notes = orationNotes(source);
+  const ownReports = new Set();
+  const plain = splitSentences(withoutReportedSpeech(String(draft || "").replace(/\s+/g, " ")));
+  plain.forEach((s, i) => { if (reportsOwnBroadcast(s, plain[i - 1], notes)) ownReports.add(s); });
 
   // 1. First-person experiential claims the source does not make itself,
   //    about the same thing.
   for (const c of firstPersonClaims(draft)) {
     if (excusedBy(c, sourceClaims)) continue;
+    if (c.key.startsWith("past:") && ownReports.has(c.phrase)) continue;
     reasons.push(`first-person claim of lived experience not in the source: "${c.phrase}"`);
   }
 
@@ -279,6 +306,7 @@ function checkFirstPersonClaims(draft, source) {
   const draftSentences = splitSentences(draft);
   draftSentences.forEach((ds, i) => {
     if (!FIRST_PERSON_RE.test(ds) || ATTRIBUTION_RE.test(ds)) return;
+    if (reportsOwnBroadcast(ds, draftSentences[i - 1], notes)) return;
     const unit = withFragments(draftSentences, i);
     const dw = contentWords(unit);
     for (const ss of stories) {
