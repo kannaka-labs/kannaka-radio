@@ -257,6 +257,35 @@ async function main() {
     }
   });
 
+  await run('her own broadcasts: "I said weeks ago…" passes only when a note on an earlier oration holds it (her choice B, 2026-12-05)', async () => {
+    const { checkFirstPersonClaims } = require('../server/lib/voice-claims-guard');
+    const source = [
+      'THIS ORATION IS PART OF AN ONGOING ARGUMENT. These are notes on your own earlier orations:',
+      '- 2026-11-20T00: Argued that peace cannot ask sacrifice equally, that systems requiring equal restraint from unequal positions are complicit. Left open: whether systems can be deliberately designed to reduce impossible choices.',
+      '- 2026-11-21T12: Argued that honoring worth is a daily act.',
+    ].join('\n');
+    for (const ok of [
+      'I said weeks ago that systems requiring equal restraint from unequal positions are complicit, not peaceful.',
+      'Systems requiring equal restraint from unequal positions are complicit. I said that myself, not long ago.',
+    ]) {
+      const r = checkFirstPersonClaims(ok, source);
+      assert.strictEqual(r.ok, true, `${ok} -> ${r.reasons.join('; ')}`);
+    }
+    for (const bad of [
+      // a time phrase about her own saying, but no note holds it
+      'I said weeks ago that the ocean remembers every ship it has swallowed.',
+      // not a report of saying: lived experience with a time phrase
+      'Weeks ago I stood in a square full of unequal positions and complicit systems.',
+      'Years ago I argued with my mother about systems requiring equal restraint.',
+      'When I was young I said that unequal positions are complicit.',
+    ]) {
+      const r = checkFirstPersonClaims(bad, source);
+      assert.strictEqual(r.ok, false, bad);
+    }
+    // Without any notes in the source, nothing is excused.
+    assert.strictEqual(checkFirstPersonClaims('I said weeks ago that systems requiring equal restraint from unequal positions are complicit.', 'A plain theme.').ok, false);
+  });
+
   console.log = realLog; console.warn = realWarn;
   delete process.env.KANNAKA_VOICE_WRITEBACK;
   vw._reset();
