@@ -51,6 +51,7 @@ const { onAirView, stateView } = require("./lib/on-air-view");
 const { SyncManager } = require("./sync-manager");
 const { VoteManager } = require("./vote-manager");
 const WebRTCSignaling = require("./webrtc-signaling");
+const { createInterviewRuntime } = require("./interview-runtime");
 const MusicGenerator = require("./music-generator");
 const setupRoutes = require("./routes");
 
@@ -667,6 +668,18 @@ const voteManager = new VoteManager();
 
 const webrtcSignaling = new WebRTCSignaling();
 
+// The live interview (server/interview.js): Kannaka interviews a guest on
+// air. Nothing runs until the operator starts one from /interview.
+const interviewRuntime = createInterviewRuntime({
+  live,
+  getIcecastSource: () => icecastSource,
+  getMusicDir: () => MUSIC_DIR,
+  voiceDir: VOICE_DIR,
+  flux,
+  broadcastState: () => broadcastState(),
+  getCurrentTrack: () => djEngine.getCurrentTrack(),
+});
+
 // ADR-0006 Phase 2 — the Floor (crowd surface). Counts present visitors,
 // records reactions, computes vibe, fans out to NATS so the swarm sees the
 // room too. Will be referenced by routes.js (/api/floor, /agent/react).
@@ -945,6 +958,7 @@ const deps = {
   nats,
   flux,
   live,
+  interviewRuntime,
   voiceDJ,
   syncManager,
   voteManager,
@@ -1044,6 +1058,8 @@ wss.on('connection', (ws) => {
     active: live.state.active,
     startedAt: live.state.startedAt,
     chunkCount: live.state.chunkCount,
+    title: live.label ? live.label.title : undefined,
+    subtitle: live.label ? live.label.subtitle : undefined,
   }));
 
   // Bump total-ever-listened on every fresh WS connect. A browser
@@ -1065,6 +1081,9 @@ wss.on('connection', (ws) => {
   // listener actually receives to distinguish frame types.
   ws.on('message', (message, isBinary) => {
     if (isBinary) {
+      // The live interview's microphone socket (it sent the ticket) feeds the
+      // interview mixer; every other binary frame is the old live-chunk path.
+      if (interviewRuntime.binaryFrame(ws, message)) return;
       live.handleChunk(ws, message);
       return;
     }
@@ -1079,7 +1098,10 @@ wss.on('connection', (ws) => {
         if (process.env.KANNAKA_ALLOW_GO_LIVE === '1') live.start();
         else console.warn('[live] go_live ignored — feature disabled. Set KANNAKA_ALLOW_GO_LIVE=1 to re-enable.');
       }
-      else if (parsed.type === 'stop_live') live.stop();
+      // An anonymous stop_live must not take the live switch away from a
+      // running interview (it would let the DJ and orations queue behind it).
+      else if (parsed.type === 'stop_live') { if (!interviewRuntime.interview.active()) live.stop(); }
+      else if (parsed.type === 'interview_mic') interviewRuntime.attachSocket(ws, parsed);
       else if (parsed.type === 'track_request' && deps._handleTrackRequest) deps._handleTrackRequest(parsed);
 
       // ── WebRTC signaling messages ──

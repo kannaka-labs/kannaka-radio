@@ -141,7 +141,53 @@ class IcecastSource {
     // A voice item taken off the queue but not yet streaming (a bed mix may
     // still be running); dropQueued can still stop it.
     this._drainingItem = null;
+    // A live feed (the live interview's mix) that has taken the mount, or null.
+    this._live = null;
+    // Test/dry-run seam: write the mount's audio somewhere other than Icecast
+    // (a file path). Never set in production.
+    this._outputUrl = opts.outputUrl || null;
   }
+
+  // ── Live feed (server/interview.js) ─────────────────────────
+  //
+  // The live interview makes its own MP3 (his microphone and her voice, mixed
+  // in lib/interview-mixer) and needs it on /stream in place of the playlist.
+  // beginLive() cuts what is playing and parks the playback loop; writeLive()
+  // puts the mix's bytes on the same ffmpeg stdin the tracks use, so the
+  // mount, its listeners and the encoder settings do not change; endLive()
+  // lets the loop go on with the engine's current track. Voice items queued
+  // meanwhile wait (and stale intros are dropped by their own guard).
+
+  /** @param {object} meta { label, album, kind } for now-playing */
+  beginLive(meta = {}) {
+    if (this._live) return false;
+    let release;
+    const done = new Promise((r) => { release = r; });
+    this._live = { meta, startedAt: Date.now(), done, release, bytes: 0 };
+    this.cutCurrent("live feed");
+    console.log(`   [live] /stream LIVE FEED: ${meta.label || "live"}`);
+    try { this._onVoiceStart(this.onAirVoice()); } catch (_) {}
+    return true;
+  }
+
+  /** One chunk of the live MP3. False when it could not be written (ffmpeg is restarting). */
+  writeLive(chunk) {
+    const ff = this._ffmpeg;
+    if (!this._live || !ff || !ff.stdin || ff.killed || ff.stdin.destroyed) return false;
+    try { ff.stdin.write(chunk); this._live.bytes += chunk.length; return true; }
+    catch (_) { return false; }
+  }
+
+  endLive() {
+    const l = this._live;
+    if (!l) return false;
+    this._live = null;
+    console.log(`   [live] /stream live feed ended (${Math.round(l.bytes / 1024)} kB, ${Math.round((Date.now() - l.startedAt) / 1000)} s)`);
+    l.release();
+    return true;
+  }
+
+  isLive() { return !!this._live; }
 
   /**
    * End whatever is streaming now, at once: a guest withdrew it (#443).
@@ -209,6 +255,10 @@ class IcecastSource {
 
   /** The voice item /stream is playing right now, or null (lib/on-air-view). */
   onAirVoice() {
+    if (this._running && this._live) {
+      const m = this._live.meta || {};
+      return { path: "live:interview", label: m.label || "LIVE", album: m.album || "Kannaka Radio", kind: m.kind || "live", startedAt: this._live.startedAt };
+    }
     const v = this._running ? this._currentVoice : null;
     if (!v) return null;
     const meta = v.meta || {};
@@ -345,7 +395,7 @@ class IcecastSource {
   // ── Internal ────────────────────────────────────────────────
 
   _spawnFfmpeg() {
-    const url = `icecast://${this._cfg.icecastUser}:${this._cfg.icecastPassword}@${this._cfg.icecastHost}:${this._cfg.icecastPort}${this._cfg.icecastMount}`;
+    const url = this._outputUrl || `icecast://${this._cfg.icecastUser}:${this._cfg.icecastPassword}@${this._cfg.icecastHost}:${this._cfg.icecastPort}${this._cfg.icecastMount}`;
     const args = [
       "-hide_banner",
       "-re",                              // realtime input throttling
@@ -403,6 +453,8 @@ class IcecastSource {
         await this._sleep(500);
         continue;
       }
+      // A live feed has the mount: wait here until it ends.
+      if (this._live) { await this._live.done; continue; }
       const track = this._djEngine.getCurrentTrack();
       if (!track || !track.file) {
         await this._sleep(1000);
@@ -447,6 +499,9 @@ class IcecastSource {
         continue;
       }
 
+      // The live feed began while this track was being fetched or checked.
+      if (this._live) { if (cleanupTmp) fs.unlink(cleanupTmp, () => {}); continue; }
+
       this._consecutiveSkips = 0;
       this._currentTrackFile = track.file;
       this._currentTrack = track;
@@ -472,11 +527,14 @@ class IcecastSource {
       // A show episode or a commercial that aired is the station speaking
       // (on-air-digest.js); a song is not — the hook decides.
       if (aired) { try { this._onTrackAired(track); } catch (_) {} }
+      // Cut by a live feed: do not advance. The loop parks at the top, and the
+      // engine's current track plays from its start when the feed ends.
+      if (this._live) continue;
 
       // Drain any queued voice audio (orations / intros) BEFORE advancing
       // dj-engine. This places voice between music tracks, which mirrors
       // the radio show's natural pacing. ADR-0004 Phase 3.
-      while (this._voiceQueue.length > 0 && this._running) {
+      while (this._voiceQueue.length > 0 && this._running && !this._live) {
         const v = this._voiceQueue.shift();
         this._drainingItem = v;
         // A bed mix still running (sound-library) finishes before the item airs.

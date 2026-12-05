@@ -135,14 +135,14 @@ function disabledReason() {
 }
 
 /** Why a publication would not be written, or null when it would. */
-function skipReason({ text, results } = {}) {
+function skipReason({ text, results, key } = {}) {
   const off = disabledReason();
   if (off) return off;
   if (!normalize(text)) return "empty text";
   const ok = (results || []).filter((r) => r && r.ok && r.name !== "none");
   if (ok.length === 0) return "no surface succeeded";
   pruneRecent();
-  const at = _recent.get(normalize(text));
+  const at = _recent.get(normalize(key || text));
   if (at && Date.now() - at.t < dedupeWindowMs()) {
     return at.stored ? "identical text already stored in this window"
       : "identical text already queued in this window (its store is still running)";
@@ -351,6 +351,8 @@ function releaseLedger(key) { appendLedger(key, { r: 1 }, "release the claim (it
  * @param {string}  [p.label]    — a complete provenance label (see buildMemoryText)
  * @param {boolean} [p.ledger]   — false when the caller already wrote this
  *   publication's publication-ledger row (with its prompt and verdicts)
+ * @param {string}  [p.key]      — dedupe identity in place of the text (two
+ *   memories with the same words that are both wanted: interview answers)
  * @param {string}  [p.expires]  — RFC3339 time after which recall treats the
  *   memory as expired (`kannaka remember --expires`; the on-air digest)
  * @returns {Promise<{stored: boolean, reason?: string, memory?: string,
@@ -422,7 +424,10 @@ function _remember(p) {
     context: p.context,
     label: p.label,
   });
-  const key = normalize(p.text);
+  // p.key: the dedupe identity when it is not the words alone. The live
+  // interview stores one memory per answer, and two answers can be the same
+  // words ("Yes."), so each carries its interview id and place in it.
+  const key = normalize(p.key || p.text);
   // The in-process map answers first, at once, so two fanouts of the same
   // words racing each other do not both queue. The shared ledger is claimed
   // when the store actually starts (inside _chain), so a claim's lease is

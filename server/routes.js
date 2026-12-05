@@ -2235,6 +2235,27 @@ module.exports = function setupRoutes(deps) {
       return;
     }
 
+    // ── Live interview (server/interview-runtime.js) ─────────
+    // The host page is a static file with no secrets in it; every
+    // /api/interview/* route behind it needs the operator token.
+    if (parsed.pathname === "/interview" || parsed.pathname === "/interview.html") {
+      try {
+        const html = fs.readFileSync(path.join(__dirname, "..", "workspace", "interview.html"));
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+        res.end(html);
+      } catch (_) { res.writeHead(404); res.end("Not found"); }
+      return;
+    }
+    if (parsed.pathname.startsWith("/api/interview/")) {
+      if (!deps.interviewRuntime) {
+        if (!adminTriggerOk(req, res)) return;
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "the live interview is not wired on this server" }));
+        return;
+      }
+      if (deps.interviewRuntime.handleHttp(req, res, parsed, adminTriggerOk, readBody)) return;
+    }
+
     // ── Live API ────────────────────────────────────────────
 
     // POST /api/live/start
