@@ -120,6 +120,11 @@ async function _store(file, o) {
         label: memoryLabel({ at: a.at, guest: j.guest, question: a.question, source: a.source, interviewId: id }),
         importance: ANSWER_IMPORTANCE,
         ledger: false, // his words: not a model-composed publication
+        // A CLI remember publishes its full text on the swarm bus by default,
+        // and anyone can read that bus. His words were on the radio, but a
+        // speech-recognition transcript of them is not ours to publish there:
+        // the remember event carries ids only.
+        private: true,
       });
     } catch (e) { r = { stored: false, reason: e && e.message }; }
     if (r && (r.stored || r.alreadyStored)) {

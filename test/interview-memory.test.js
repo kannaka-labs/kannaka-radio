@@ -81,6 +81,7 @@ const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
     assert.ok(calls[1].args[1].includes('I had asked: "Who lives there first?"') && calls[1].args[1].includes('2026-12-05T07:02:00.000Z'));
     assert.ok(calls[2].args[1].includes('typed by him') && calls[2].args[1].includes('I had asked: "And is that enough?"'));
     assert.ok(!calls.some((c) => /under my name/.test(c.args[1])), 'never labelled as HER words');
+    assert.ok(calls.every((c) => c.opts.env.KANNAKA_EVENTS_REMEMBER === 'ids'), 'his transcript is not published on the swarm bus');
     const j = read(f);
     assert.strictEqual(j.memory.status, 'stored');
     assert.deepStrictEqual(Object.keys(j.memory.stored), ['1', '3', '5']);
