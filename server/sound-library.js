@@ -19,8 +19,8 @@
  *                   commercial block, the door chime after the record-store ad
  *   SOUND_SFX=1     reserved; nothing uses it yet
  *
- * Voice hook for later: the Kannaka Piper voice is a persona engine choice in
- * voice-personas.json (piper.model), not a sound cue; nothing here touches it.
+ * Voices are persona engine choices in voice-personas.json, not sound cues;
+ * nothing here touches them.
  */
 const fs = require("fs");
 const path = require("path");

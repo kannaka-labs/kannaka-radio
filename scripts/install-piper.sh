@@ -78,9 +78,9 @@ fi
 # These map to the `piper.model` fields in server/voice-personas.json.
 HF="https://huggingface.co/rhasspy/piper-voices/resolve/main"
 declare -a MODELS=(
-  "en_US-amy-medium      en/en_US/amy/medium/en_US-amy-medium"          # dj
+  "en_US-amy-medium      en/en_US/amy/medium/en_US-amy-medium"          # dj + oration (Kannaka's fallback)
   "en_US-ryan-high       en/en_US/ryan/high/en_US-ryan-high"            # news
-  "en_GB-cori-high       en/en_GB/cori/high/en_GB-cori-high"            # oration
+  "en_GB-cori-high       en/en_GB/cori/high/en_GB-cori-high"            # spare (was oration until 2026-12-05)
   "en_US-kristin-medium  en/en_US/kristin/medium/en_US-kristin-medium"  # gossip
 )
 

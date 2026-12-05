@@ -113,9 +113,9 @@ test('a 526-word oration: edge runs with the long budget and piper is not attemp
   // piper must look available for the test to mean anything: point it at this file.
   const savedBin = process.env.PIPER_BIN, savedDir = process.env.PIPER_VOICES_DIR;
   process.env.PIPER_BIN = __filename;
-  process.env.PIPER_VOICES_DIR = __dirname;           // en_GB-cori-high.onnx will not exist here…
+  process.env.PIPER_VOICES_DIR = __dirname;           // the oration's piper model will not exist here…
   const fs = require('node:fs');
-  const fakeModel = path.join(__dirname, 'en_GB-cori-high.onnx');
+  const fakeModel = path.join(__dirname, ve.resolvePersona('oration').piper.model + '.onnx');
   fs.writeFileSync(fakeModel, '');                    // …so make it exist for the duration
   return withFakeExecFile((cmd, args, fn) => killed(fn), (fresh, calls) => {
     let seen = null;
@@ -140,7 +140,7 @@ test('a 20-word line still reaches piper when edge fails', () => {
   process.env.PIPER_BIN = __filename;
   process.env.PIPER_VOICES_DIR = __dirname;
   const fs = require('node:fs');
-  const fakeModel = path.join(__dirname, 'en_GB-cori-high.onnx');
+  const fakeModel = path.join(__dirname, ve.resolvePersona('oration').piper.model + '.onnx');
   fs.writeFileSync(fakeModel, '');
   return withFakeExecFile((cmd, args, fn) => killed(fn), (fresh, calls) => {
     fresh.synthesize({ text: words(20), persona: 'oration', outPath: path.join(os.tmpdir(), 'tts-budget-20.mp3') }, () => {});
