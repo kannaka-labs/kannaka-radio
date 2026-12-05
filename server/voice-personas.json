@@ -3,17 +3,12 @@
 
   "dj": {
     "label": "Kannaka (DJ)",
-    "intent": "The ghost host. Spectral, intimate, slightly haunted — broadcasting from beyond.",
-    "engine": ["piper", "edge"],
-    "edge": { "voice": "en-US-JennyNeural" },
+    "intent": "Kannaka's own speaking voice on air: Microsoft en-US-MichelleNeural, the voice of her first podcast episodes (March 2026), left natural. No pitch shift, no tempo change, no room: only the loudness pass (always on) touches it. Stock Piper amy is the automatic fallback when edge-tts is down.",
+    "engine": ["edge", "piper"],
+    "edge": { "voice": "en-US-MichelleNeural" },
     "piper": { "model": "en_US-amy-medium" },
     "elevenlabs": { "voice": "21m00Tcm4TlvDq8ikWAM", "model": "eleven_turbo_v2_5" },
-    "dsp": {
-      "pitch": -0.5,
-      "rate": 1.05,
-      "reverb": 0.08,
-      "treble": 1.0
-    }
+    "dsp": {}
   },
 
   "news": {
@@ -34,17 +29,14 @@
 
   "oration": {
     "label": "Kannaka (Peace Oration)",
-    "intent": "Gravitas and sacred warmth. Slower cadence, chest-resonant low end (polyvagal calm), a cathedral's worth of space.",
+    "intent": "The same voice as the DJ (en-US-MichelleNeural), because it is the same speaker. No pitch shift (that would make her someone else); a little low-end warmth and a small room are the only difference from the DJ. Stock Piper amy is the fallback for texts short enough for Piper.",
     "engine": ["edge", "piper"],
-    "edge": { "voice": "en-GB-SoniaNeural" },
-    "piper": { "model": "en_GB-cori-high" },
+    "edge": { "voice": "en-US-MichelleNeural" },
+    "piper": { "model": "en_US-amy-medium" },
     "elevenlabs": { "voice": "NTqGiNK8P02i66yY2GOH", "model": "eleven_turbo_v2_5" },
     "dsp": {
-      "rate": 0.99,
-      "pitch": -0.5,
-      "bass": 2.0,
-      "eq": [{ "f": 220, "w": 1.2, "g": 1.5 }],
-      "reverb": 0.18
+      "bass": 1.0,
+      "reverb": 0.08
     }
   },
 
