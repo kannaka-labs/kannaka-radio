@@ -4,9 +4,10 @@
  *
  * Nick's choice, with her agreement (2026-12-05): in the interview she speaks
  * with the Edge voice en-US-MichelleNeural (edge-tts, already an engine on
- * the station, well under a second per sentence on O1), because her Piper
- * model takes 1.5 s and more per sentence there. Her Piper voice (the DJ
- * persona, with DJ_PIPER_MODEL) is the automatic fallback.
+ * the station, well under a second per sentence on O1). The Piper voice of
+ * the DJ persona (stock amy, or DJ_PIPER_MODEL) is the automatic fallback,
+ * rendered with Piper only: a sentence that edge-tts just failed is not sent
+ * to edge-tts a second time.
  *
  * This is the interview's own setting. It is a persona object handed to
  * voice-engine.synthesize (personaDef), not an entry in voice-personas.json:
@@ -50,7 +51,7 @@ function voiceConfig(env = process.env) {
     engine, edgeVoice: voice,
     edgeTimeoutMs: num(env, "INTERVIEW_EDGE_TIMEOUT_MS", 4000),
     edgeRetryMs: num(env, "INTERVIEW_EDGE_RETRY_MS", 60000),
-    // The fallback is the DJ persona as the station runs it (Piper first).
+    // The fallback is the Piper voice of this persona.
     fallbackPersona: env.INTERVIEW_FALLBACK_PERSONA || "dj",
   };
 }
@@ -58,6 +59,13 @@ function voiceConfig(env = process.env) {
 /** The persona object for the Edge voice. Edge only: the fallback is ours to time. */
 function edgePersona(cfg) {
   return { name: "interview", label: "Kannaka (live interview)", engine: ["edge"], edge: { voice: cfg.edgeVoice }, dsp: {} };
+}
+
+/** The fallback: the named persona's Piper voice, Piper only, loudness pass only. */
+function piperFallback(voiceEngine, cfg) {
+  if (typeof voiceEngine.resolvePersona !== "function") return { persona: cfg.fallbackPersona };
+  const p = voiceEngine.resolvePersona(cfg.fallbackPersona) || {};
+  return { personaDef: { name: "interview-fallback", label: "Kannaka (live interview, Piper)", engine: ["piper"], piper: p.piper, dsp: {} } };
 }
 
 /**
@@ -94,7 +102,7 @@ function createInterviewSynth(o) {
 
   function synth(sentence) {
     const cfg = voiceConfig(env);
-    const piper = () => render(sentence, { tag: "piper", persona: cfg.fallbackPersona }).then((r) => { stats.piper++; return r; });
+    const piper = () => render(sentence, { tag: "piper", ...piperFallback(o.voiceEngine, cfg) }).then((r) => { stats.piper++; return r; });
     if (cfg.engine === "piper") return piper();
     if (now() < edgeBadUntil) return piper().then((r) => ({ ...r, fallback: "edge-tts is resting after a failure" }));
 
@@ -136,4 +144,4 @@ function createInterviewSynth(o) {
   return synth;
 }
 
-module.exports = { createInterviewSynth, voiceConfig, edgePersona, DEFAULT_EDGE_VOICE };
+module.exports = { createInterviewSynth, voiceConfig, edgePersona, piperFallback, DEFAULT_EDGE_VOICE };

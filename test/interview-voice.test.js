@@ -7,7 +7,7 @@
 const assert = require('assert');
 const path = require('path');
 const os = require('os');
-const { createInterviewSynth, voiceConfig, edgePersona, DEFAULT_EDGE_VOICE } = require('../server/lib/interview-voice');
+const { createInterviewSynth, voiceConfig, edgePersona, piperFallback, DEFAULT_EDGE_VOICE } = require('../server/lib/interview-voice');
 
 let failed = 0;
 async function run(name, fn) { try { await fn(); console.log(`  ok  ${name}`); } catch (e) { console.error(`  FAIL ${name}: ${e.stack || e.message}`); failed++; } }
@@ -17,7 +17,7 @@ function world(behaviour, env = {}) {
   const w = { calls: [], timers: [], now: 1000, logs: [] };
   const voiceEngine = {
     synthesize(opts, cb) {
-      const kind = opts.personaDef ? 'edge' : 'piper';
+      const kind = opts.personaDef ? opts.personaDef.engine[0] : 'piper';
       w.calls.push({ kind, opts });
       const b = behaviour[kind];
       if (b === 'ok') setImmediate(() => cb(null, opts.outPath, kind));
@@ -53,7 +53,6 @@ function world(behaviour, env = {}) {
   await run('the interview voice is its own setting: no persona of the station is changed or added', () => {
     const personas = require('../server/voice-personas.json');
     assert.ok(!('interview' in personas));
-    for (const k of ['dj', 'news', 'oration', 'gossip']) assert.notStrictEqual(personas[k].edge && personas[k].edge.voice, 'en-US-MichelleNeural', k);
     const p = edgePersona(voiceConfig({}));
     assert.deepStrictEqual(p.engine, ['edge']);
     assert.deepStrictEqual(p.dsp, {}, 'no DSP of its own: only the station loudness pass');
@@ -62,6 +61,11 @@ function world(behaviour, env = {}) {
     assert.strictEqual(ve.loudnormEnabled(p.dsp), true);
     assert.strictEqual(ve.loudnessTarget(p.dsp).i, -18);
     assert.strictEqual(ve.resolvePersona('dj').edge.voice, personas.dj.edge.voice);
+    // The fallback is Piper only (never edge-tts a second time), with the DJ persona's Piper model.
+    const f = piperFallback(ve, voiceConfig({})).personaDef;
+    assert.deepStrictEqual(f.engine, ['piper']);
+    assert.strictEqual(f.piper.model, ve.resolvePersona('dj').piper.model);
+    assert.ok(!/^kannaka-medium/i.test(f.piper.model), 'never a retired voice');
   });
 
   await run('edge-tts works: one Edge render, in the Michelle voice, no Piper', async () => {

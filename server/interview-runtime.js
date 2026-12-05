@@ -76,7 +76,7 @@ function createInterviewRuntime(o) {
   }));
 
   // ── her voice: one sentence at a time (lib/interview-voice.js) ──
-  // The interview's own voice setting (Edge en-US-MichelleNeural, her Piper
+  // The interview's own voice setting (Edge en-US-MichelleNeural, the DJ Piper
   // voice as the timed fallback); no other voice on the station changes.
   const synth = o.synth || createInterviewSynth({ voiceEngine, decode: decodeToPcm, voiceDir: o.voiceDir });
 
