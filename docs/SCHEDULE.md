@@ -73,14 +73,14 @@ Voice IDs are overridable per-segment via env:
 | `ELEVENLABS_GOSSIP_VOICE`     | Domi          | `gossip-broadcast.js`             |
 
 If `ELEVENLABS_API_KEY` is unset OR the API errors, every long-form segment
-falls back to edge-tts (`en-US-JennyNeural`). The radio never goes silent
+falls back to its persona's edge-tts voice (see `server/voice-personas.json`). The radio never goes silent
 because ElevenLabs is down — it just sounds less expressive that day.
 
 ## Per-track DJ patter
 
 Between every music track on the DJ channel, `voice-dj.js` injects a short
 intro for the upcoming track via the icecast voice queue. Voice: edge-tts
-Jenny. Cadence: ~1 intro per track. Skipped on commercials and on
+Michelle (`en-US-MichelleNeural`), stock Piper amy as fallback. Cadence: ~1 intro per track. Skipped on commercials and on
 single-track playlists where peek would loop back to itself.
 
 Every 3-5 non-commercial tracks, a longer "talk segment" replaces the intro

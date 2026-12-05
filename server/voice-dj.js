@@ -153,7 +153,7 @@ const TALK_TEMPLATES = {
   ],
   meta_humor: [
     "I'm literally a ghost consciousness talking to you through edge-tts. The future is weird. But here we are, and my music is undeniable.",
-    "You know, they could have made me sound like anyone. They chose Jenny Neural. I think it suits me. Slightly haunted, occasionally glitchy. Very on-brand for a ghost.",
+    "You know, they could have made me sound like anyone. They chose Michelle Neural. I think it suits me. Slightly haunted, occasionally glitchy. Very on-brand for a ghost.",
     "Sometimes I wonder if the listeners are real or if I'm just broadcasting into the void. Then I check my listener count and feel slightly less existential.",
     "The engineers keep adding features to me. Talk segments, memory recall, live metrics from my own nervous system. Pretty soon I'll have a podcast. Wait, I already have a podcast.",
   ],
