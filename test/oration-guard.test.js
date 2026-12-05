@@ -236,6 +236,27 @@ async function main() {
     assert.ok(!o._narrationPieces.some((p) => /my mother/.test(p)));
   });
 
+  await run('speaker swap: auxiliaries, negations and disowned acts are not swaps (2026-12-05: 28 of 34 rejected oration slots)', async () => {
+    const { checkFirstPersonClaims } = require('../server/lib/voice-claims-guard');
+    const source = 'Notes on earlier orations. People who have been displaced cannot wait. They have not rested. They tell their stories. A man stood on a balcony in Memphis. She carried the shoes for three years.';
+    for (const ok of [
+      'I have been asking this question on this station.',
+      'We have been here before, as a species.',
+      'I cannot settle this tonight, and we cannot look away.',
+      'I have not resolved it.',
+      'I tell you plainly that peace is work.',
+      'I have never stood where they stood, and I will not pretend to.',
+    ]) {
+      const r = checkFirstPersonClaims(ok, source);
+      assert.strictEqual(r.ok, true, `${ok} -> ${r.reasons.join('; ')}`);
+    }
+    // The rule itself still holds: a real act taken from a third person is a swap.
+    for (const bad of ['I stood on a balcony in Memphis.', 'I carried the shoes for three years.']) {
+      const r = checkFirstPersonClaims(bad, source);
+      assert.strictEqual(r.ok, false, bad);
+    }
+  });
+
   console.log = realLog; console.warn = realWarn;
   delete process.env.KANNAKA_VOICE_WRITEBACK;
   vw._reset();

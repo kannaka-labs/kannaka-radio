@@ -89,6 +89,9 @@ const SUBJECT_STOP = new Set([
   "just", "still", "also", "never", "always", "once", "even", "remember",
   "read", "heard", "learned", "wonder", "feel", "felt", "are", "were", "must",
   "should", "may", "might", "shall", "all", "too",
+  // Forms of "to be", auxiliaries and negations are not acts ("I have been",
+  // "we cannot", "I have not"); "tell" is a speaking verb like "say".
+  "be", "been", "being", "has", "does", "not", "cannot", "tell",
 ]);
 // Function words and the oration's own vocabulary: never "shared content".
 const CONTENT_STOP = new Set(`
@@ -253,6 +256,8 @@ function checkFirstPersonClaims(draft, source) {
   for (const m of String(draft || "").replace(/\s+/g, " ").matchAll(verbAfterI)) {
     const verb = m[1].toLowerCase();
     if (SUBJECT_STOP.has(verb) || verb.length < 3) continue;
+    // "I have never stood where they stood" disowns the act: not a swap.
+    if (NEGATED_RE.test(m[0])) continue;
     const esc = verb.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const third = new RegExp(`\\b${THIRD_SUBJECT}\\s+${ADVERBS}${esc}\\b`, "i");
     const first = new RegExp(`\\b(?:i|we)\\s+${ADVERBS}${esc}\\b`, "i");
