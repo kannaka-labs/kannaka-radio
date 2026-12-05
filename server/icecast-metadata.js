@@ -27,6 +27,12 @@ const ICECAST_USER = process.env.ICECAST_SOURCE_USER || "source";
 const ICECAST_PASSWORD = process.env.ICECAST_SOURCE_PASSWORD || "kannaka_source_2026";
 
 let _lastTitle = null;
+// While a live feed (the live interview) has the mount, track changes behind
+// it must not retitle the stream: hold() pushes the live title and makes
+// updateMetadata a no-op until release().
+let _held = false;
+function hold(track) { _held = false; updateMetadata(track); _held = true; }
+function release() { _held = false; _lastTitle = null; }
 let _enabled = !!process.env.ICECAST_HOST || (process.platform === "linux");
 
 /**
@@ -34,6 +40,7 @@ let _enabled = !!process.env.ICECAST_HOST || (process.platform === "linux");
  * twice in a row is skipped.
  */
 function updateMetadata(track) {
+  if (_held) return; // a live feed owns the title until release()
   if (!_enabled || !track) return;
   const title = (track.title || "").trim();
   const album = (track.album || "").trim();
@@ -76,4 +83,4 @@ function updateMetadata(track) {
   req.end();
 }
 
-module.exports = { updateMetadata };
+module.exports = { updateMetadata, hold, release };

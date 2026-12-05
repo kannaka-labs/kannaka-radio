@@ -652,7 +652,12 @@ function renderElevenLabs(text, persona, rawMp3Path, cb) {
  * @param {string} o.outPath   — final .mp3 path
  */
 function synthesize(o, cb) {
-  const persona = resolvePersona(o.persona);
+  // o.personaDef: a caller's own persona object, used as given and never
+  // written to voice-personas.json (the live interview's voice is its own
+  // setting and must not move the DJ, news or oration voices).
+  const persona = (o.personaDef && typeof o.personaDef === "object")
+    ? { name: o.personaDef.name || "custom", ...o.personaDef }
+    : resolvePersona(o.persona);
   const outPath = o.outPath;
   const rawBase = outPath.replace(/\.mp3$/i, "") + ".raw";
 

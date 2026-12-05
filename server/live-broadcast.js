@@ -107,6 +107,23 @@ class LiveBroadcast {
     this._broadcastStatus();
   }
 
+  /**
+   * The live interview feeds its microphone through its own mixer, not
+   * handleChunk; this keeps the idle watchdog above from ending a live
+   * session whose audio is arriving by that path.
+   */
+  /**
+   * What the live session is, for the web player's now-playing while live
+   * ({ title, subtitle }); null goes back to the plain "LIVE".
+   */
+  setLabel(label) {
+    this.label = label && label.title ? { title: String(label.title), subtitle: String(label.subtitle || "") } : null;
+  }
+
+  touch() {
+    if (this.state.active) this.state.lastChunkAt = Date.now();
+  }
+
   startRecording() {
     this.state.recording = true;
     this._rawChunks = [];
@@ -197,6 +214,8 @@ class LiveBroadcast {
       active: this.state.active,
       startedAt: this.state.startedAt,
       chunkCount: this.state.chunkCount,
+      title: this.label ? this.label.title : undefined,
+      subtitle: this.label ? this.label.subtitle : undefined,
     });
   }
 

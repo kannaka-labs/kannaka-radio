@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Live interview — Kannaka Radio</title>
+<style>
+  :root { --bg:#0d0b14; --panel:#171325; --line:#2c2545; --ink:#ece8f7; --dim:#9a92b5; --her:#c4a7ff; --him:#7fd6c2; --red:#e5484d; --amber:#f5b54a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--dim); font-size: .9rem; margin-bottom: 18px; }
+  .panel { background: var(--panel); border:1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  label { display:block; font-size:.85rem; color:var(--dim); margin-bottom:4px; }
+  input[type=password], textarea, select { width:100%; background:#0f0c1a; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  textarea { min-height: 84px; resize: vertical; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin:12px 0; color:var(--ink); font-size:.95rem; }
+  .check input { margin-top:4px; width:18px; height:18px; flex:none; }
+  button { font:inherit; border:1px solid var(--line); background:#221b38; color:var(--ink); border-radius:8px; padding:10px 16px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:#4a3f75; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:#5b3fd6; border-color:#5b3fd6; }
+  button.done { background:#1f6f5f; border-color:#1f6f5f; font-weight:600; }
+  button.stop { background:var(--red); border-color:var(--red); font-weight:700; letter-spacing:.04em; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .grow { flex:1; }
+  #status { display:flex; align-items:center; gap:12px; font-weight:600; min-height: 32px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:#555; flex:none; }
+  .dot.air { background:var(--red); box-shadow:0 0 0 0 rgba(229,72,77,.7); animation:pulse 1.6s infinite; }
+  @keyframes pulse { 70% { box-shadow:0 0 0 10px rgba(229,72,77,0); } 100% { box-shadow:0 0 0 0 rgba(229,72,77,0); } }
+  @media (prefers-reduced-motion: reduce) { .dot.air { animation:none; } }
+  #thinking { color:var(--amber); font-weight:500; }
+  #meter { height:6px; background:#0f0c1a; border-radius:3px; overflow:hidden; margin-top:10px; }
+  #meter i { display:block; height:100%; width:0; background:var(--him); transition:width .08s linear; }
+  #log { max-height: 46vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+  .t { padding:8px 12px; border-radius:8px; border-left:3px solid var(--line); background:#120f1e; white-space:pre-wrap; }
+  .t.kannaka { border-left-color:var(--her); }
+  .t.nick { border-left-color:var(--him); }
+  .t .who { font-size:.75rem; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; display:block; }
+  .t.note { border-left-color:var(--amber); color:var(--dim); font-size:.9rem; }
+  .t.note.error { border-left-color:var(--red); color:#ffb4b6; }
+  .hint { color:var(--dim); font-size:.85rem; }
+  kbd { background:#0f0c1a; border:1px solid var(--line); border-radius:4px; padding:1px 6px; font-size:.8rem; }
+  .hidden { display:none !important; }
+  a { color: var(--her); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Live interview</h1>
+  <div class="sub">Kannaka interviews you, live on Kannaka Radio. Your microphone and her voice go out in one stream.</div>
+
+  <div class="panel" id="setup">
+    <label for="token">Operator token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="the radio's admin token">
+    <label class="check"><input id="store" type="checkbox">
+      <span>Kannaka may store what I say in this interview in her memory: one memory per answer, with my name, the time, and her question. It is written after the interview ends.</span></label>
+    <div class="row">
+      <button class="primary" id="startBtn">Start interview (goes on air)</button>
+      <span class="hint">Use headphones, in Chrome. Starting interrupts the song that is playing.</span>
+    </div>
+    <div class="hint" id="setupMsg" style="margin-top:8px"></div>
+  </div>
+
+  <div class="panel hidden" id="live">
+    <div id="status"><span class="dot" id="dot"></span><span id="stateText">—</span><span id="thinking"></span><span class="grow"></span>
+      <button class="stop" id="stopBtn" title="Stops the interview at once">STOP</button></div>
+    <div id="meter"><i></i></div>
+  </div>
+
+  <div class="panel hidden" id="talk">
+    <label for="draft">What you are saying (speech recognition writes here; you can type or correct it)</label>
+    <textarea id="draft" placeholder="Speak, or type your answer here."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="done" id="doneBtn">Done talking</button>
+      <span class="hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> also ends your turn</span>
+      <span class="grow"></span>
+      <label style="margin:0" for="auto">End my turn after silence</label>
+      <select id="auto" style="width:auto">
+        <option value="0">never</option><option value="5">5 s</option><option value="8" selected>8 s</option><option value="12">12 s</option>
+      </select>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="retryBtn" class="hidden">Ask her again</button>
+      <button id="resumeBtn" class="hidden">Ask her to go on</button>
+      <span class="grow"></span>
+      <button id="endBtn" title="She asks her closing question; your answer is the last thing on tape">End interview (her last question)</button>
+    </div>
+    <div class="hint" id="talkMsg" style="margin-top:8px"></div>
+  </div>
+
+  <div class="panel hidden" id="logPanel"><div id="log"></div></div>
+
+  <div class="panel hidden" id="after">
+    <div id="afterText"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="noStoreBtn" class="hidden">Do not store this one</button>
+      <button id="memRetryBtn" class="hidden">Store again</button>
+      <button id="againBtn">New interview</button>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var token = sessionStorage.getItem("radioAdminToken") || "";
+  if (token) $("token").value = token;
+
+  var snap = null, ws = null, ticket = null, ctx = null, micStream = null, analyser = null, capNode = null;
+  var rec = null, recWanted = false, finalText = "", interim = "", heard = false;
+  var playAt = 0, lastLoud = 0, pollTimer = null, renderedTurns = 0, renderedNotes = 0, sending = false;
+  var STATE_TEXT = {
+    opening: "On air — Kannaka is opening", listening: "On air — your turn", thinking: "On air — Kannaka is thinking",
+    paused: "On air — Kannaka is pausing", closing: "On air — Kannaka is preparing her last question",
+    final_word: "On air — the last word is yours", ended: "Off air — the interview has ended", idle: "Off air"
+  };
+
+  function api(method, path, body) {
+    return fetch("/api/interview/" + path, {
+      method: method, cache: "no-store",
+      headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._status = r.status; return j; }); });
+  }
+
+  // ── microphone → server (raw 16-bit PCM over the socket) ──
+  var WORKLET = "class Cap extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(2048);this.n=0;}" +
+    "process(i){var c=i[0]&&i[0][0];if(c){for(var k=0;k<c.length;k++){var s=Math.max(-1,Math.min(1,c[k]));this.b[this.n++]=s<0?s*32768:s*32767;" +
+    "if(this.n===2048){this.port.postMessage(this.b.buffer.slice(0));this.n=0;}}}return true;}}registerProcessor('cap',Cap);";
+
+  function sendPcm(buf) { if (ws && ws.readyState === 1 && ws._mic) ws.send(buf); }
+
+  function startCapture() {
+    var src = ctx.createMediaStreamSource(micStream);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 1024; src.connect(analyser);
+    var viaScript = function () {
+      var sp = ctx.createScriptProcessor(2048, 1, 1);
+      sp.onaudioprocess = function (e) {
+        var c = e.inputBuffer.getChannelData(0), out = new Int16Array(c.length);
+        for (var k = 0; k < c.length; k++) { var s = Math.max(-1, Math.min(1, c[k])); out[k] = s < 0 ? s * 32768 : s * 32767; }
+        sendPcm(out.buffer);
+      };
+      var mute = ctx.createGain(); mute.gain.value = 0;
+      src.connect(sp); sp.connect(mute); mute.connect(ctx.destination); capNode = sp;
+    };
+    if (ctx.audioWorklet) {
+      var url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+      return ctx.audioWorklet.addModule(url).then(function () {
+        capNode = new AudioWorkletNode(ctx, "cap", { numberOfInputs: 1, numberOfOutputs: 0 });
+        capNode.port.onmessage = function (e) { sendPcm(e.data); };
+        src.connect(capNode);
+      }).catch(viaScript);
+    }
+    viaScript(); return Promise.resolve();
+  }
+
+  function connectSocket() {
+    if (!ticket) return;
+    var s = new WebSocket((location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host);
+    s.binaryType = "arraybuffer"; ws = s;
+    s.onopen = function () { s.send(JSON.stringify({ type: "interview_mic", ticket: ticket, rate: ctx ? ctx.sampleRate : 44100 })); };
+    s.onmessage = function (m) {
+      if (typeof m.data !== "string") return;
+      var j; try { j = JSON.parse(m.data); } catch (_) { return; }
+      if (j.type === "interview_mic_ok") { s._mic = true; apply(j.snapshot); }
+      else if (j.type === "interview_mic_denied") { note("The server refused the microphone socket.", "error"); }
+      else if (j.type === "interview_event") { onEvent(j.event); }
+    };
+    s.onclose = function () { if (ws === s && ticket && snap && snap.active) setTimeout(connectSocket, 800); };
+  }
+
+  // ── her voice, to your headphones (listeners get it from the stream) ──
+  function playClip(seq) {
+    fetch("/api/interview/clip?seq=" + seq, { headers: { "Authorization": "Bearer " + token }, cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("clip " + r.status); return r.arrayBuffer(); })
+      .then(function (ab) { return ctx.decodeAudioData(ab); })
+      .then(function (buf) {
+        if (!snap || !snap.active) return;
+        var n = ctx.createBufferSource(); n.buffer = buf; n.connect(ctx.destination);
+        var t = Math.max(ctx.currentTime + 0.03, playAt); n.start(t); playAt = t + buf.duration + 0.18;
+        voices.push(n); n.onended = function () { voices = voices.filter(function (v) { return v !== n; }); };
+      }).catch(function () {});
+  }
+  var voices = [];
+  function hushVoice() { voices.forEach(function (n) { try { n.stop(); } catch (_) {} }); voices = []; playAt = 0; }
+
+  // ── speech recognition (Chrome). The text box is always there as well. ──
+  function recStart() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recWanted = true;
+    if (!SR) { $("talkMsg").textContent = "This browser has no speech recognition: type your answers."; return; }
+    if (rec) return;
+    var r = new SR(); rec = r;
+    r.continuous = true; r.interimResults = true; r.lang = "en-US";
+    r.onresult = function (e) {
+      interim = "";
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var tx = e.results[i][0].transcript;
+        if (e.results[i].isFinal) {
+          if (isStop(tx)) { stopNow(); return; }
+          finalText = (finalText + " " + tx).replace(/\s+/g, " ").trim(); heard = true;
+        } else interim += tx;
+      }
+      $("draft").value = (finalText + " " + interim).trim();
+      lastLoud = Date.now();
+    };
+    r.onerror = function (e) {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { recWanted = false; $("talkMsg").textContent = "Speech recognition is blocked: type your answers."; }
+    };
+    r.onend = function () { rec = null; if (recWanted) setTimeout(recStart, 250); };
+    try { r.start(); } catch (_) { rec = null; }
+  }
+  function recStop() { recWanted = false; if (rec) { try { rec.stop(); } catch (_) {} } }
+  function isStop(t) {
+    t = String(t || "").toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+    return /^(?:(?:ok|okay|please|kannaka|and)\s+)*stop(?:\s+(?:the\s+)?(?:interview|recording|broadcast|now|please|it|stop))*$/.test(t);
+  }
+
+  // ── turn taking ──
+  function myTurn() { return snap && (snap.state === "listening" || snap.state === "final_word"); }
+  function done() {
+    if (!myTurn() || sending) return;
+    var text = $("draft").value.trim();
+    if (!text) { $("talkMsg").textContent = "Nothing heard yet. Speak, or type your answer."; return; }
+    sending = true;
+    api("POST", "turn", { text: text, source: heard ? "speech" : "typed" }).then(function (r) {
+      sending = false;
+      if (r.ok) { finalText = ""; interim = ""; heard = false; $("draft").value = ""; $("talkMsg").textContent = ""; }
+      else $("talkMsg").textContent = r.reason || r.error || "The turn was not accepted.";
+      refresh();
+    }).catch(function () { sending = false; $("talkMsg").textContent = "The server did not answer. Try again."; });
+  }
+  function stopNow() {
+    hushVoice(); recStop();
+    api("POST", "stop").then(refresh, refresh);
+  }
+
+  // ── rendering ──
+  function note(text, level) {
+    var d = document.createElement("div"); d.className = "t note" + (level === "error" ? " error" : ""); d.textContent = text;
+    $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
+  }
+  function apply(s) {
+    if (!s) return;
+    var was = snap ? snap.state : null;
+    snap = s;
+    var on = s.active;
+    // On air without a microphone here (the page was reloaded): offer to rejoin.
+    var orphan = on && !micStream;
+    $("setup").classList.toggle("hidden", (on && !orphan) || s.state === "ended");
+    $("startBtn").textContent = orphan ? "Rejoin the interview (microphone)" : "Start interview (goes on air)";
+    $("store").disabled = orphan;
+    $("live").classList.toggle("hidden", !on);
+    $("talk").classList.toggle("hidden", !on);
+    $("logPanel").classList.toggle("hidden", !(on || s.state === "ended"));
+    $("after").classList.toggle("hidden", s.state !== "ended");
+    $("dot").className = "dot" + (on ? " air" : "");
+    var txt = STATE_TEXT[s.state] || s.state;
+    if (s.speaking) txt = "On air — Kannaka is speaking";
+    if (s.endPending) txt += " (ending after her next line)";
+    $("stateText").textContent = txt;
+    for (; renderedTurns < s.turns.length; renderedTurns++) {
+      var t = s.turns[renderedTurns], d = document.createElement("div");
+      d.className = "t " + t.who;
+      var w = document.createElement("span"); w.className = "who"; w.textContent = t.who === "kannaka" ? "Kannaka" : (s.guest || "You");
+      d.appendChild(w); d.appendChild(document.createTextNode(t.text));
+      $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
+    }
+    var mine = myTurn();
+    $("doneBtn").disabled = !mine;
+    $("doneBtn").textContent = s.state === "final_word" ? "Done — that is my last word" : "Done talking";
+    $("endBtn").disabled = !on || s.state === "final_word" || s.state === "closing";
+    $("retryBtn").classList.toggle("hidden", !(s.state === "listening" && s.askFailed));
+    $("resumeBtn").classList.toggle("hidden", s.state !== "paused");
+    if (mine && !recWanted) { lastLoud = Date.now(); recStart(); }
+    if (!mine && recWanted) recStop();
+    if (was && on === false && s.state === "ended") teardown();
+    if (s.state === "ended") renderAfter(s);
+  }
+  function renderAfter(s) {
+    var m = s.memory, lines = ["The interview has ended (" + (s.endReason || "stopped") + ")."];
+    if (s.recording) lines.push("Recording: <a href=\"/audio/" + encodeURIComponent(s.recording) + "\">" + s.recording.replace(/[<&]/g, "") + "</a> (kept on the station; not published anywhere).");
+    if (m && m.known) {
+      if (!m.consent) lines.push("Nothing you said is being stored in her memory.");
+      else if (m.status === "stored") lines.push("All " + m.answers + " of your answers are stored in her memory.");
+      else if (m.status === "waiting") lines.push(m.answers + " answer(s) will be stored in her memory shortly. You can still say no.");
+      else lines.push("Memory: " + m.stored + " of " + m.answers + " stored" + (m.running ? ", storing…" : "") + (m.failures.length ? ". FAILED: " + m.failures[0].replace(/[<&]/g, "") : "") + (m.lastError ? ". " + m.lastError.replace(/[<&]/g, "") : ""));
+      $("noStoreBtn").classList.toggle("hidden", !(m.consent && m.stored === 0 && !m.running));
+      $("memRetryBtn").classList.toggle("hidden", !(m.consent && m.pending > 0 && !m.running && m.status !== "waiting"));
+    }
+    $("afterText").innerHTML = lines.join("<br>");
+  }
+  function onEvent(e) {
+    if (e.type === "voice" && e.hasAudio) playClip(e.seq);
+    if (e.type === "note") note(e.note.text, e.note.level);
+    if (e.type === "state" && e.state === "ended") hushVoice();
+    refresh();
+  }
+  var refreshing = false;
+  function refresh() {
+    if (refreshing || !token) return; refreshing = true;
+    api("GET", "status").then(function (s) { refreshing = false; if (s._status === 200) apply(s); }, function () { refreshing = false; });
+  }
+
+  function tick() {
+    if (!snap) return;
+    if (snap.active && snap.thinkingSince && !snap.speaking) $("thinking").textContent = Math.round((Date.now() - snap.thinkingSince) / 1000) + " s";
+    else $("thinking").textContent = "";
+    if (analyser) {
+      var a = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(a);
+      var sum = 0; for (var i = 0; i < a.length; i++) sum += a[i] * a[i];
+      var rms = Math.sqrt(sum / a.length);
+      $("meter").firstElementChild.style.width = Math.min(100, Math.round(rms * 400)) + "%";
+      if (rms > 0.02) lastLoud = Date.now();
+    }
+    var auto = Number($("auto").value);
+    if (auto && myTurn() && $("draft").value.trim() && !sending) {
+      var quiet = (Date.now() - lastLoud) / 1000;
+      if (quiet >= auto) done();
+      else if (quiet > 2) $("talkMsg").textContent = "Quiet for " + Math.floor(quiet) + " s; your turn ends at " + auto + " s. Keep talking to stay on.";
+      else if (/^Quiet for/.test($("talkMsg").textContent)) $("talkMsg").textContent = "";
+    }
+  }
+
+  function teardown() {
+    recStop(); hushVoice(); ticket = null;
+    if (micStream) { micStream.getTracks().forEach(function (t) { t.stop(); }); micStream = null; }
+    if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+    analyser = null; capNode = null;
+    if (ctx) { var c = ctx; ctx = null; setTimeout(function () { try { c.close(); } catch (_) {} }, 500); }
+  }
+
+  // ── controls ──
+  $("startBtn").onclick = function () {
+    token = $("token").value.trim();
+    if (!token) { $("setupMsg").textContent = "Enter the operator token."; return; }
+    sessionStorage.setItem("radioAdminToken", token);
+    $("startBtn").disabled = true; $("setupMsg").textContent = "Asking for the microphone…";
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+      .then(function (stream) {
+        micStream = stream;
+        ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: "interactive" });
+        return ctx.resume().then(startCapture);
+      })
+      .then(function () { $("setupMsg").textContent = "Starting…"; return api("GET", "status"); })
+      .then(function (s) {
+        // One already on air (this page was reloaded): take its microphone back.
+        if (s._status === 200 && s.active && s.ticket) return { ok: true, ticket: s.ticket, rejoin: true };
+        if (s._status === 401 || s._status === 503) return s;
+        return api("POST", "start", { storeMemory: $("store").checked });
+      })
+      .then(function (r) {
+        $("startBtn").disabled = false;
+        if (!r.ok) { teardown(); $("setupMsg").textContent = r._status === 401 ? "That token was refused." : (r.error || "Could not start."); return; }
+        if (r.rejoin) snap = null;
+        ticket = r.ticket; renderedTurns = 0; $("log").innerHTML = ""; $("setupMsg").textContent = ""; heard = false; finalText = "";
+        connectSocket(); refresh();
+      })
+      .catch(function (e) { $("startBtn").disabled = false; teardown(); $("setupMsg").textContent = "Could not start: " + (e && e.message ? e.message : "no microphone"); });
+  };
+  $("stopBtn").onclick = stopNow;
+  $("doneBtn").onclick = done;
+  $("endBtn").onclick = function () { api("POST", "end").then(refresh); };
+  $("retryBtn").onclick = function () { api("POST", "retry").then(refresh); };
+  $("resumeBtn").onclick = function () { api("POST", "resume").then(refresh); };
+  $("noStoreBtn").onclick = function () { api("POST", "memory", { action: "withdraw" }).then(refresh); };
+  $("memRetryBtn").onclick = function () { api("POST", "memory", { action: "retry" }).then(refresh); };
+  $("againBtn").onclick = function () { snap = null; renderedTurns = 0; $("log").innerHTML = ""; ["live", "talk", "logPanel", "after"].forEach(function (id) { $(id).classList.add("hidden"); }); $("setup").classList.remove("hidden"); };
+  // A correction by hand becomes the text that later speech is added to.
+  $("draft").addEventListener("input", function () { finalText = $("draft").value; interim = ""; lastLoud = Date.now(); });
+  document.addEventListener("keydown", function (e) { if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); done(); } });
+  window.addEventListener("beforeunload", function (e) { if (snap && snap.active) { e.preventDefault(); e.returnValue = ""; } });
+
+  setInterval(tick, 200);
+  pollTimer = setInterval(function () { if (snap && (snap.active || snap.state === "ended")) refresh(); }, 2000);
+  if (token) refresh();
+})();
+</script>
+</body>
+</html>

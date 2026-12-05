@@ -2727,8 +2727,8 @@ function connectWS() {
           var npTrack = document.getElementById('track');
           var npTheme = document.getElementById('theme');
           if (npAlbum) npAlbum.textContent = 'LIVE BROADCAST';
-          if (npTrack) npTrack.textContent = 'LIVE';
-          if (npTheme) npTheme.textContent = 'Broadcasting through Kannaka Radio';
+          if (npTrack) npTrack.textContent = msg.title || 'LIVE';
+          if (npTheme) npTheme.textContent = msg.subtitle || 'Broadcasting through Kannaka Radio';
         }
         if (msg.active && !isLive) {
           updateLiveUI();
