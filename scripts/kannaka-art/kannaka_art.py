@@ -115,6 +115,17 @@ def load_template(show):
     return t
 
 
+CLIP_MAX_TOKENS = 77  # SDXL's two CLIP text encoders read 77 tokens, start and end markers included.
+
+
+def clip_overflow(tokenizer, prompt):
+    """(token count, the words CLIP never sees). The tail of a long prompt (style, "no text") is what gets cut."""
+    ids = tokenizer(prompt, truncation=False).input_ids
+    if len(ids) <= CLIP_MAX_TOKENS:
+        return len(ids), ""
+    return len(ids), tokenizer.decode(ids[CLIP_MAX_TOKENS - 1:-1]).strip()
+
+
 def canonical_json(obj):
     return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -396,6 +407,10 @@ def run_gen(a):
         neg = job.get("negative") if guidance > 1 else None
         name = image_name(job["show"], job["episode"], job["slug"], job["seed"], a.mode)
         path = os.path.join(a.out, name)
+        n_tokens, dropped = clip_overflow(pipe.tokenizer, prompt)
+        if dropped:
+            print(f"kannaka-art: WARNING {job['slug']}: prompt is {n_tokens} CLIP tokens (max {CLIP_MAX_TOKENS}); "
+                  f"never seen: {dropped!r}. Shorten the subject.", file=sys.stderr, flush=True)
         g = torch.Generator(device="cpu").manual_seed(job["seed"])
         t1 = time.time()
         img = pipe(prompt=prompt, negative_prompt=neg, num_inference_steps=steps, guidance_scale=guidance,
@@ -411,7 +426,7 @@ def run_gen(a):
                "backend": a.label or a.device, "device": a.device, "dtype": dtype_name,
                "threads": torch.get_num_threads() if not cuda else None,
                "seconds": secs, "load_seconds": load_s, "width": img.size[0], "height": img.size[1],
-               "bytes": nbytes, "gate": gate,
+               "bytes": nbytes, "gate": gate, "clip_tokens": n_tokens, "clip_dropped": dropped or None,
                "cost_credits": round(a.rate_credits_per_min * secs / 60, 3) if a.rate_credits_per_min else 0.0}
         manifest = [m for m in manifest if m["file"] != name] + [rec]
         dump_json(mpath, manifest)

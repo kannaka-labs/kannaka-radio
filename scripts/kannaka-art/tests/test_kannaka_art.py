@@ -435,6 +435,31 @@ class TestStandalone(TmpCase):
         self.assertIn("multiples of 64", err)
 
 
+class FakeTokenizer:
+    """One token per word plus start and end markers, like CLIP's shape."""
+    def __call__(self, text, truncation=False):
+        class R:
+            pass
+        r = R()
+        r.input_ids = [0] + list(range(1, len(text.split()) + 1)) + [9999]
+        self.words = text.split()
+        return r
+
+    def decode(self, ids):
+        return " ".join(self.words[i - 1] for i in ids)
+
+
+class TestClipOverflow(unittest.TestCase):
+    def test_short_prompt_loses_nothing(self):
+        self.assertEqual(ka.clip_overflow(FakeTokenizer(), "a b c"), (5, ""))
+
+    def test_long_prompt_names_the_words_clip_never_sees(self):
+        words = ["w%d" % i for i in range(80)]
+        n, dropped = ka.clip_overflow(FakeTokenizer(), " ".join(words) + " no text")
+        self.assertEqual(n, 84)
+        self.assertTrue(dropped.endswith("no text"))
+        self.assertTrue(dropped.startswith("w75"))
+
 class TestConstellation(unittest.TestCase):
     def test_issue_zero_is_allowed_only_where_the_register_starts_at_zero(self):
         plan = ka.build_plan("constellation", 0, [{"slug": "cover", "subject": "a quiet city of lights under a night sky"}])

@@ -73,6 +73,7 @@ debain1 (10 threads, no GPU) runs `gen` at no cost. Measured 2026-12-06 in light
 - **First run.** The Hugging Face cache was empty, so it downloaded 6.8 GB (SDXL base fp16 files, the Lightning UNet and the fp16-fix VAE). Loading took 187 s.
 - **Speed.** One 1024 x 1024 image took 182 s.
 - **Copy the whole directory.** Copy `kannaka_art.py` together with `templates/`. A copy without `templates/` now stops with "no show templates in ...". Before this fix it failed inside argparse as `--show {}`, which named no cause.
+- **Prompt length.** SDXL's CLIP encoders read 77 tokens. A longer prompt loses its end, which is usually the style tail and "no text". `gen` now prints a warning naming the words CLIP never saw, and records `clip_tokens` and `clip_dropped` in the manifest. Keep a subject plus its tail to about 45 words.
 - **Sizes.** `--width` and `--height` must be multiples of 64, and the short side must stay at 1024 or more for the gate. Both are checked before the model loads.
 
 ## Motion slideshow
