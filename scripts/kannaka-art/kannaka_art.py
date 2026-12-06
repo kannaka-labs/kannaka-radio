@@ -102,6 +102,9 @@ def forbidden_words(subject):
 
 
 def load_template(show):
+    if not SHOWS:
+        # A host copy without templates/ used to fail inside argparse as "--show {}" (debain1, 2026-12-06).
+        raise ArtError(f"no show templates in {TEMPLATES}: copy scripts/kannaka-art/templates/ next to kannaka_art.py")
     if show not in SHOWS:
         raise ArtError(f"unknown show {show!r} (expected one of {', '.join(SHOWS)})")
     with open(os.path.join(TEMPLATES, f"{show}.json"), encoding="utf-8") as f:
@@ -110,6 +113,17 @@ def load_template(show):
         if k not in t:
             raise ArtError(f"template {show}.json is missing {k!r}")
     return t
+
+
+CLIP_MAX_TOKENS = 77  # SDXL's two CLIP text encoders read 77 tokens, start and end markers included.
+
+
+def clip_overflow(tokenizer, prompt):
+    """(token count, the words CLIP never sees). The tail of a long prompt (style, "no text") is what gets cut."""
+    ids = tokenizer(prompt, truncation=False).input_ids
+    if len(ids) <= CLIP_MAX_TOKENS:
+        return len(ids), ""
+    return len(ids), tokenizer.decode(ids[CLIP_MAX_TOKENS - 1:-1]).strip()
 
 
 def canonical_json(obj):
@@ -125,8 +139,10 @@ def dump_json(path, obj):
 
 def build_plan(show, episode, subjects, template=None):
     template = template or load_template(show)
-    if not isinstance(episode, int) or isinstance(episode, bool) or episode < 1:
-        raise ArtError(f"episode must be a positive integer, got {episode!r}")
+    # Episodes start at 1 unless the register says otherwise (Constellation's first issue is No. 0).
+    first = template.get("first_episode", 1)
+    if not isinstance(episode, int) or isinstance(episode, bool) or episode < first:
+        raise ArtError(f"episode must be an integer >= {first}, got {episode!r}")
     if not isinstance(subjects, list) or not subjects:
         raise ArtError("subjects must be a non-empty JSON list of {\"slug\", \"subject\"}")
     seen, jobs, bad = set(), [], []
@@ -345,6 +361,10 @@ def run_gen(a):
     plan = load_jobs(a.jobs)
     if not (a.device == "cpu" or a.device.startswith("cuda")):
         raise ArtError(f"--device must be cpu or cuda[:N], got {a.device!r}")
+    # Checked before the model loads (about three minutes on a CPU box).
+    w, h = (a.width or a.size), (a.height or a.size)
+    if w % 64 or h % 64:
+        raise ArtError(f"width and height must be multiples of 64, got {w}x{h}")
     import torch
     if a.threads:
         torch.set_num_threads(a.threads)
@@ -387,10 +407,14 @@ def run_gen(a):
         neg = job.get("negative") if guidance > 1 else None
         name = image_name(job["show"], job["episode"], job["slug"], job["seed"], a.mode)
         path = os.path.join(a.out, name)
+        n_tokens, dropped = clip_overflow(pipe.tokenizer, prompt)
+        if dropped:
+            print(f"kannaka-art: WARNING {job['slug']}: prompt is {n_tokens} CLIP tokens (max {CLIP_MAX_TOKENS}); "
+                  f"never seen: {dropped!r}. Shorten the subject.", file=sys.stderr, flush=True)
         g = torch.Generator(device="cpu").manual_seed(job["seed"])
         t1 = time.time()
         img = pipe(prompt=prompt, negative_prompt=neg, num_inference_steps=steps, guidance_scale=guidance,
-                   width=a.size, height=a.size, generator=g).images[0]
+                   width=w, height=h, generator=g).images[0]
         secs = round(time.time() - t1, 1)
         img.save(path, "PNG")
         nbytes = os.path.getsize(path)
@@ -402,7 +426,7 @@ def run_gen(a):
                "backend": a.label or a.device, "device": a.device, "dtype": dtype_name,
                "threads": torch.get_num_threads() if not cuda else None,
                "seconds": secs, "load_seconds": load_s, "width": img.size[0], "height": img.size[1],
-               "bytes": nbytes, "gate": gate,
+               "bytes": nbytes, "gate": gate, "clip_tokens": n_tokens, "clip_dropped": dropped or None,
                "cost_credits": round(a.rate_credits_per_min * secs / 60, 3) if a.rate_credits_per_min else 0.0}
         manifest = [m for m in manifest if m["file"] != name] + [rec]
         dump_json(mpath, manifest)
@@ -555,7 +579,7 @@ def build_parser():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("plan", help="write DIR/jobs.json from a show template and a subjects list")
-    p.add_argument("--show", required=True, choices=SHOWS)
+    p.add_argument("--show", required=True, help="a register in templates/ (%s)" % (", ".join(SHOWS) or "none found"))
     p.add_argument("--episode", required=True, type=int)
     p.add_argument("--subjects", required=True)
     p.add_argument("--out", required=True)
@@ -569,7 +593,9 @@ def build_parser():
     p.add_argument("--threads", type=int, default=0)
     p.add_argument("--label", default="")
     p.add_argument("--only", default="")
-    p.add_argument("--size", type=int, default=1024)
+    p.add_argument("--size", type=int, default=1024, help="square side; --width/--height override it")
+    p.add_argument("--width", type=int, default=0, help="multiple of 64; the short side must stay >= 1024 for the gate")
+    p.add_argument("--height", type=int, default=0, help="multiple of 64, e.g. 1344 for a portrait cover")
     p.add_argument("--rate-credits-per-min", type=float, default=0.0)
     p.set_defaults(fn=run_gen)
 

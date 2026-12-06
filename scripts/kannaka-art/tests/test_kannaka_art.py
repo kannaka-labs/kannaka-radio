@@ -413,6 +413,61 @@ class TestStandalone(TmpCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("1 passed", r.stdout)
 
+    def test_plan_without_templates_says_where_they_belong(self):
+        """A host copy without templates/ once failed as argparse "--show {}" (debain1, 2026-12-06)."""
+        import shutil, subprocess
+        shutil.copy(ka.__file__, self.p("kannaka_art.py"))
+        with open(self.p("subjects.json"), "w") as f:
+            json.dump(SUBJECTS, f)
+        r = subprocess.run([sys.executable, self.p("kannaka_art.py"), "plan", "--show", "gsp", "--episode", "1",
+                            "--subjects", self.p("subjects.json"), "--out", self.p("out")],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no show templates in", r.stderr)
+        self.assertIn("copy scripts/kannaka-art/templates/", r.stderr)
+
+    def test_gen_refuses_sizes_off_the_64_grid_before_loading(self):
+        """The size check runs before torch is imported, so a typo costs nothing."""
+        with open(self.p("jobs.json"), "w") as f:
+            json.dump(ka.build_plan("gsp", 1, SUBJECTS), f)
+        rc, _, err = quiet(ka.main, ["gen", "--jobs", self.p("jobs.json"), "--out", self.p("o"), "--width", "1000", "--height", "1344"])
+        self.assertEqual(rc, 1)
+        self.assertIn("multiples of 64", err)
+
+
+class FakeTokenizer:
+    """One token per word plus start and end markers, like CLIP's shape."""
+    def __call__(self, text, truncation=False):
+        class R:
+            pass
+        r = R()
+        r.input_ids = [0] + list(range(1, len(text.split()) + 1)) + [9999]
+        self.words = text.split()
+        return r
+
+    def decode(self, ids):
+        return " ".join(self.words[i - 1] for i in ids)
+
+
+class TestClipOverflow(unittest.TestCase):
+    def test_short_prompt_loses_nothing(self):
+        self.assertEqual(ka.clip_overflow(FakeTokenizer(), "a b c"), (5, ""))
+
+    def test_long_prompt_names_the_words_clip_never_sees(self):
+        words = ["w%d" % i for i in range(80)]
+        n, dropped = ka.clip_overflow(FakeTokenizer(), " ".join(words) + " no text")
+        self.assertEqual(n, 84)
+        self.assertTrue(dropped.endswith("no text"))
+        self.assertTrue(dropped.startswith("w75"))
+
+class TestConstellation(unittest.TestCase):
+    def test_issue_zero_is_allowed_only_where_the_register_starts_at_zero(self):
+        plan = ka.build_plan("constellation", 0, [{"slug": "cover", "subject": "a quiet city of lights under a night sky"}])
+        self.assertEqual(plan["jobs"][0]["file"], "constellation-e000-cover-s%d.png" % plan["jobs"][0]["seed"])
+        self.assertIn("no text", plan["jobs"][0]["prompt"])
+        with self.assertRaises(ka.ArtError):
+            ka.build_plan("gsp", 0, SUBJECTS)
+
 
 class TestQbraid(TmpCase):
     def test_prints_the_wrapper_command_and_runs_nothing(self):
