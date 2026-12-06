@@ -24,6 +24,7 @@
 const KAX_JWKS_URL = process.env.KAX_JWKS_URL || "https://kax.ninja-portal.com/api/auth/jwks.json";
 const KAX_ISSUER = process.env.KAX_IDENTITY_ISSUER || "https://kax.ninja-portal.com";
 const IDENTITY_ALG = "EdDSA";
+const { HYBRID_ALG, peekAlg, createHybridVerifier } = require("./kax-hybrid");
 
 let _jwks = null;
 async function getJwks() {
@@ -37,9 +38,16 @@ async function getJwks() {
   return _jwks;
 }
 
+let _hybrid = null;
+function getHybrid() {
+  if (!_hybrid) _hybrid = createHybridVerifier({ jwksUrl: KAX_JWKS_URL, issuer: KAX_ISSUER });
+  return _hybrid;
+}
+
 /** Reset the cached JWKS — for tests that point KAX_JWKS_URL at a fixture. */
 function _resetJwksCache() {
   _jwks = null;
+  _hybrid = null;
 }
 
 function bearer(authHeader) {
@@ -56,14 +64,20 @@ async function verifyKaxToken(authHeader) {
   const token = bearer(authHeader);
   if (!token) return { ok: false, error: "missing bearer token" };
   try {
-    const { jwtVerify } = await import("jose");
-    const jwks = await getJwks();
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: KAX_ISSUER,
-      algorithms: [IDENTITY_ALG],
-      requiredClaims: ["exp", "iat", "sub", "kind"],
-      clockTolerance: 5,
-    });
+    let payload;
+    if (peekAlg(token) === HYBRID_ALG) {
+      // KAX-ADR-0023: Ed25519 + ML-DSA-65, both must verify (kax-hybrid.js).
+      payload = await getHybrid().verify(token, { clockTolerance: 5 });
+    } else {
+      const { jwtVerify } = await import("jose");
+      const jwks = await getJwks();
+      ({ payload } = await jwtVerify(token, jwks, {
+        issuer: KAX_ISSUER,
+        algorithms: [IDENTITY_ALG],
+        requiredClaims: ["exp", "iat", "sub", "kind"],
+        clockTolerance: 5,
+      }));
+    }
     const kind = payload.kind;
     if (kind !== "user" && kind !== "agent" && kind !== "service") {
       return { ok: false, error: "invalid principal kind" };
