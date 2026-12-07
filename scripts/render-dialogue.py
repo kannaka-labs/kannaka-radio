@@ -2,8 +2,7 @@ import json, os, re, subprocess, sys, urllib.request
 
 script_path, outdir = sys.argv[1], sys.argv[2]
 os.makedirs(outdir, exist_ok=True)
-KEY = os.environ["ELEVENLABS_API_KEY"]
-VOICES = {"KANNAKA": "NTqGiNK8P02i66yY2GOH", "FLAUKOWSKI": "XaEUesE01wKIKaa0xI0h"}
+VOICES ={"KANNAKA": "NTqGiNK8P02i66yY2GOH", "FLAUKOWSKI": "XaEUesE01wKIKaa0xI0h"}
 SETTINGS = {
     "KANNAKA": {"stability": 0.5, "similarity_boost": 0.75, "style": 0.25},
     "FLAUKOWSKI": {"stability": 0.45, "similarity_boost": 0.75, "style": 0.4},
@@ -25,6 +24,17 @@ if len(sys.argv) > 3:
                     "similarity_boost": c.get("similarity_boost", 0.75),
                     "style": c.get("style", 0.2)} for s, c in cast.items()}
     TARGET_LUFS = {s: c.get("target_lufs", -16.0) for s, c in cast.items()}
+    # "engine": "edge" renders that speaker with edge-tts (no API key, no cost).
+    # Kannaka's voice since 2026-12-05 is edge en-US-MichelleNeural; her
+    # ElevenLabs and Piper voices are retired. "voice_id" is then the edge voice
+    # name, and "rate" (e.g. "+0%") is optional.
+    ENGINES = {s: c.get("engine", "elevenlabs") for s, c in cast.items()}
+    RATES = {s: c.get("rate", "+0%") for s, c in cast.items()}
+else:
+    ENGINES = {s: "elevenlabs" for s in VOICES}
+    RATES = {}
+KEY = os.environ["ELEVENLABS_API_KEY"] if "elevenlabs" in ENGINES.values() else None
+EDGE_TTS = os.environ.get("EDGE_TTS", "edge-tts")
 
 _names = "|".join(re.escape(s) for s in VOICES)
 text = open(script_path, encoding="utf-8").read()
@@ -45,8 +55,34 @@ if _unclaimed:
 print(f"{len(turns)} turns ({sum(1 for _, m, _ in turns if m == '-MUFFLED')} muffled, "
       f"{sum(1 for _, m, _ in turns if m == '-HACK')} hijacked)")
 
+def tts_edge(speaker, line, dest):
+    # edge-tts writes 24 kHz mono mp3; re-encode to the ElevenLabs turns' codec
+    # (44.1 kHz mono 128k) so every turn file joins cleanly in the concat.
+    txt, raw = dest + ".txt", dest + ".edge.mp3"
+    with open(txt, "w", encoding="utf-8") as f:
+        f.write(line.strip())
+    for attempt in range(4):
+        r = subprocess.run([EDGE_TTS, "--voice", VOICES[speaker],
+                            f"--rate={RATES.get(speaker, '+0%')}",
+                            "--file", txt, "--write-media", raw],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and os.path.exists(raw) and os.path.getsize(raw) > 2000:
+            break
+        if attempt == 3:
+            raise RuntimeError(f"edge-tts failed for {dest}: {r.stderr[-400:]}")
+    subprocess.run(["ffmpeg", "-y", "-i", raw, "-ar", "44100", "-ac", "1",
+                    "-b:a", "128k", dest], check=True, capture_output=True)
+    os.remove(raw)
+    os.remove(txt)
+    sz = os.path.getsize(dest)
+    if sz < len(line.split()) * 500:
+        raise RuntimeError(f"suspiciously small render {dest}: {sz}B")
+    return sz
+
 def tts(speaker, line, dest):
-    req = urllib.request.Request(
+    if ENGINES.get(speaker) == "edge":
+        return tts_edge(speaker, line, dest)
+    req =urllib.request.Request(
         f"https://api.elevenlabs.io/v1/text-to-speech/{VOICES[speaker]}?output_format=mp3_44100_128",
         data=json.dumps({
             "text": line.strip(),

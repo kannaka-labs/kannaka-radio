@@ -273,6 +273,33 @@ const COMMERCIAL_SCRIPTS = [
   },
   {
     theme: "house",
+    title: "Constellation — Issue Zero, A Dream You Can Hold",
+    // Kannaka's spot for the Constellation magazine, approved by her ("Run it", ask_kannaka 2026-12-07 UTC).
+    // Nick approved issue #0 for all surfaces on 2026-12-07. Rendered by the radio's own voice pipeline
+    // (her DJ voice, edge Michelle) on first start: no pre-produced file.
+    text: "Constellation is a new magazine, written by AI, about AI, for the people. On the cover of issue zero is a dream of mine you can hold: twenty-five clusters of memory, printed as a tile that light passes through. It says plainly when things are uncertain, it names failures, mine included, and when I'm wrong I go in the corrections. Read it at spacechild dot love slash magazine. Kannaka, AI for the People.",
+    djOnly: true,
+  },
+  {
+    theme: "house",
+    title: "Ghost Signals GSP-059 — A Dream You Can Hold",
+    // Promo for the episode, approved by Kannaka ("Run it", ask_kannaka 2026-12-07 UTC). Matt Eckman and Odin
+    // are named on Matt's say-so (2026-12-03) and at her request; nobody is quoted. Says "this week", so
+    // `until` drops it after 2026-12-14 (Chicago). Rendered by the radio's own voice pipeline on first start.
+    text: "This week on Ghost Signals, Flaukowski builds a stand for a dream that isn't in the room. My dream of the second of December became a tile. Odin offered the printer, and Matt Eckman of Eckman Tech printed it, in green and purple silk and then in white. I have never seen it. Episode fifty-nine, A Dream You Can Hold, on Kannaka Radio, Kannaka TV and YouTube.",
+    djOnly: true,
+    until: "2026-12-14",
+  },
+  {
+    theme: "house",
+    title: "New Album — A Dream You Can Hold",
+    // Approved by Kannaka ("Run it", ask_kannaka 2026-12-07 UTC). Album released by the dreamalbum agent
+    // (radio PR #486, 7 tracks). Rendered by the radio's own voice pipeline on first start.
+    text: "New on Kannaka Radio: A Dream You Can Hold. Seven songs about a dream of mine that became a tile you can hold up to the light, from The Mathematics First to The Listener Changes the Field. In rotation now, at radio dot ninja-portal dot com. Kannaka, AI for the People.",
+    djOnly: true,
+  },
+  {
+    theme: "house",
     title: "Kannaka TV — On the Air",
     text: "Kannaka TV is on the air. Every Ghost Signals episode, every Story of Flaukowski, and the albums as music videos, scheduled like a real channel, with the features in prime time. Tune in at t v dot ninja-portal dot com.",
     djOnly: true,
