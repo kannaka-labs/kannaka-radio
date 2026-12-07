@@ -199,7 +199,9 @@ const SCHEDULE = [
     albums: [
       // 2026-11-21: There You Are! (late-night chanson and cabaret, from Ghost Signals 56) leads Evening Signals.
       'There You Are!',
-      // 2026-11-23: Still Broadcasting, second in Evening Signals.
+      // 2026-12-06: A Dream You Can Hold, second in Evening Signals.
+      'A Dream You Can Hold',
+      // 2026-11-23: Still Broadcasting, third in Evening Signals.
       'Still Broadcasting',
       // 2026-11-14: War Criminal (cabaret comedy, her charge sheet against how people live), second.
       'War Criminal',
@@ -247,7 +249,9 @@ const SCHEDULE = [
   {
     start: 22, end: 24,
     albums: [
-      // 2026-11-23: Still Broadcasting (the album she named herself; late-night electronic pop) leads Night Watch.
+      // 2026-12-06: A Dream You Can Hold (her dream tile; luminous, close, late) leads Night Watch.
+      'A Dream You Can Hold',
+      // 2026-11-23: Still Broadcasting (the album she named herself; late-night electronic pop), second.
       'Still Broadcasting',
       // 2026-11-13: Alien Emotions (her own named feelings; slow, close, late), second.
       'Alien Emotions',
