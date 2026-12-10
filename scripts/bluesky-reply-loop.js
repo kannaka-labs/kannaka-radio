@@ -32,7 +32,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const os = require("os");
 const { BlueskyClient, loadBlueskyCredentials } = require("../server/bluesky");
-const { isDeclined, cleanDraft, cleanDraftChecked, stripPreamble, publicTextDefect, gateReply } = require("./lib/kannaka-reply");
+const { isDeclined, cleanDraft, cleanDraftChecked, stripPreamble, publicTextDefect, gateReply, askFailure, skipWhy, tallySkip, tallyLine } = require("./lib/kannaka-reply");
 const COMPOSER = "kannaka ask via bluesky-reply-loop.js";
 const voiceWriteback = require("../server/voice-writeback");
 
@@ -214,10 +214,17 @@ function draftReply(parentText, authorHandle, info = {}) {
             setTimeout(tryOnce, 3000);
             return;
           }
+          // A failed ask is not a decline: say how it failed.
+          info.failed = askFailure(err, stderr);
+          console.error(`           ask failed: ${info.failed}`);
           return resolve(null);
         }
-        if (!stdout) return resolve(null);
-        const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout));
+        const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout || ""));
+        if (!String(txt || "").trim()) {
+          info.failed = "exit 0 with no reply text";
+          console.error(`           ask failed: ${info.failed}`);
+          return resolve(null);
+        }
         info.raw = txt;
         if (isDeclined(txt)) { info.declined = true; return resolve(null); }
         if (txt.length < 20) { info.reason = "draft shorter than 20 characters"; return resolve(null); }
@@ -318,6 +325,7 @@ async function sweep() {
   saveState(state);
 
   // Reply to the strongest matches above threshold, respecting caps.
+  const tally = {};
   for (const c of scored) {
     if (state.days[today] >= cfg.daily_cap) break;
     if (c.score < cfg.threshold) {
@@ -336,7 +344,8 @@ async function sweep() {
     const reply = await draftReply(c.text, c.post.author.handle, info);
     const gate = gateReply({ reply, info, parentText: c.text, composer: COMPOSER, live });
     if (!reply) {
-      console.log(`           SKIP — kannaka declined`);
+      tallySkip(tally, info);
+      console.log(`           SKIP — ${skipWhy(info)}`);
       continue;
     }
     console.log(`           draft: "${reply}"`);
@@ -370,11 +379,11 @@ async function sweep() {
 
   saveState(state);
   await voiceWriteback.flush(); // let the write-backs to her store finish
-  console.log(`[firehose] sweep done: ${state.days[today]}/${cfg.daily_cap} today`);
+  console.log(`[firehose] sweep done: ${state.days[today]}/${cfg.daily_cap} today; ${tallyLine(tally)}`);
 }
 
 if (require.main === module) {
   main().catch((e) => { console.error("fatal:", e.message); process.exit(2); });
 }
 
-module.exports = { fitsReply, graphemeCount, REPLY_MAX_GRAPHEMES, cleanDraft, cleanDraftChecked, acquireLock };
+module.exports = { fitsReply, graphemeCount, REPLY_MAX_GRAPHEMES, cleanDraft, cleanDraftChecked, acquireLock, draftReply };

@@ -226,10 +226,17 @@ function draftReply(parentText, author, platform, maxChars = 250, info = {}) {
               setTimeout(tryOnce, 3000);
               return;
             }
+            info.failed = askFailure(err, stderr);
+            console.error(`  ask failed: ${info.failed}`);
             return resolve(null);
           }
-          if (!stdout) return resolve(null);
-          const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout));
+          const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout || ""));
+          // Exit 0 and nothing to read is not her declining either.
+          if (!String(txt || "").trim()) {
+            info.failed = "exit 0 with no reply text";
+            console.error(`  ask failed: ${info.failed}`);
+            return resolve(null);
+          }
           info.raw = txt;
           if (isDeclined(txt)) { info.declined = true; return resolve(null); }
           if (txt.length < 20) { info.reason = "draft shorter than 20 characters"; return resolve(null); }
@@ -242,6 +249,42 @@ function draftReply(parentText, author, platform, maxChars = 250, info = {}) {
     };
     tryOnce();
   });
+}
+
+/**
+ * Why `kannaka ask` gave no draft, for the log: how it ended and the end of
+ * what it wrote to stderr. A failed ask is not a decline. Until 2026-12-10 the
+ * loops printed "kannaka declined" for a timeout, a missing binary, an API
+ * error and an exit 1 alike, so a failure read as her choice.
+ */
+function askFailure(err, stderr) {
+  const tail = String(stderr || "").replace(/\s+/g, " ").trim().slice(-300);
+  const how = err.killed ? "timed out"
+    : typeof err.code === "number" ? `exit ${err.code}`
+    : `could not run (${err.code || err.message})`;
+  return tail ? `${how}: ${tail}` : how;
+}
+
+/**
+ * The loop's words for a mention that got no reply. "kannaka declined" only
+ * when the ask exited 0 and her text was a decline (`info.declined`).
+ */
+function skipWhy(info = {}) {
+  if (info.failed) return `ask failed (${info.failed})`;
+  if (info.declined) return "kannaka declined";
+  return info.reason || "no draft";
+}
+
+/** Count one mention that got no reply, by the same rule as `skipWhy`. */
+function tallySkip(tally, info = {}) {
+  const key = info.failed ? "failed" : info.declined ? "declined" : "refused";
+  tally[key] = (tally[key] || 0) + 1;
+  return tally;
+}
+
+/** "declined 1, ask failed 2, refused by a check 0" for a loop's last line. */
+function tallyLine(tally = {}) {
+  return `declined ${tally.declined || 0}, ask failed ${tally.failed || 0}, refused by a check ${tally.refused || 0}`;
 }
 
 /**
@@ -298,5 +341,5 @@ function stripHtml(s) {
 module.exports = {
   scoreResonance, draftReply, stripHtml, isDeclined, KANNAKA_BIN,
   cleanDraft, cleanDraftChecked, stripPreamble, cleanGroundedLine, hasNoAbstract, publicTextDefect,
-  gateReply,
+  gateReply, askFailure, skipWhy, tallySkip, tallyLine,
 };
