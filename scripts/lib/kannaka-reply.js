@@ -230,7 +230,7 @@ function draftReply(parentText, author, platform, maxChars = 250, info = {}) {
             console.error(`  ask failed: ${info.failed}`);
             return resolve(null);
           }
-          const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout || ""));
+          const { text: txt, spliced } = cleanDraftChecked(stripPreamble(stdout));
           // Exit 0 and nothing to read is not her declining either.
           if (!String(txt || "").trim()) {
             info.failed = "exit 0 with no reply text";
