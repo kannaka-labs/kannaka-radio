@@ -116,8 +116,19 @@ function validRow(r) {
     && CHANNELS.includes(r.channel);
 }
 
-// Cache by (mtime, size): /audio/ consults the log on every range request.
+// Cached, because /audio/ consults the log on every range request. The key is
+// (ctime, mtime, size, inode). ctime is in it because mtime can be set back
+// (touch -d, utimes) and ctime cannot: a same-length rewrite that restored the
+// old mtime used to be served from the cache for as long as the process ran,
+// so the public view's chain check never saw the tamper. And a file changed
+// within RACY_MS of when it was read is not trusted from the cache at all
+// ("racily clean", as git calls it): a filesystem's clock moves in coarse
+// ticks, so two writes of equal length in one tick have the same stat.
 const _cache = new Map();
+const RACY_MS = 2000;
+let _now = () => Date.now();
+/** For tests: the clock the cache compares a file's change time with. */
+function _setClock(fn) { _now = typeof fn === 'function' ? fn : () => Date.now(); }
 
 /**
  * { ok, rows, bad, error }. A missing file is an empty, readable log. A file
@@ -130,9 +141,10 @@ function readLog(file, log = console) {
     if (e && e.code === 'ENOENT') return { ok: true, rows: [], bad: 0 };
     return { ok: false, rows: [], bad: 0, error: e && e.message };
   }
-  const key = `${st.mtimeMs}:${st.size}:${st.ino}`;
+  const key = `${st.ctimeMs}:${st.mtimeMs}:${st.size}:${st.ino}`;
   const hit = _cache.get(file);
-  if (hit && hit.key === key) return hit.value;
+  if (hit && hit.key === key && hit.settled) return hit.value;
+  const readAt = _now();
   let raw;
   try { raw = fs.readFileSync(file, 'utf8'); } catch (e) {
     return { ok: false, rows: [], bad: 0, error: e && e.message };
@@ -149,7 +161,10 @@ function readLog(file, log = console) {
   if (bad && log && log.warn) {
     log.warn(`[guest-withdrawal] ${file}: ${bad} malformed line(s) — EVERY guest is held until it is repaired (docs/guest-withdrawal.md)`);
   }
-  _cache.set(file, { key, value });
+  // Only a file that had stopped changing before it was read is kept: a later
+  // write in the same clock tick would leave the stat, and so the key, as it is.
+  const settled = readAt - Math.max(st.ctimeMs, st.mtimeMs) > RACY_MS;
+  _cache.set(file, { key, value, settled });
   return value;
 }
 
@@ -562,4 +577,5 @@ module.exports = {
   readOutbox, pendingConfirmations, confirmationText, queueConfirmation, queueOperatorNote,
   markOutbox, flushOutbox, outboxHealth,
   watchWithdrawals,
+  _setClock,
 };
