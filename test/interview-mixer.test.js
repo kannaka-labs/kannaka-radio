@@ -149,13 +149,13 @@ run('while a live feed holds the title, track changes behind it do not retitle t
   const had = process.env.ICECAST_HOST;
   try {
     md.release();
-    md.hold({ title: 'LIVE: Kannaka interviews Nick', album: 'Kannaka Radio' });
+    md.hold({ title: 'LIVE: Kannaka interviews a guest', album: 'Kannaka Radio' });
     md.updateMetadata({ title: 'Next Song', album: 'Album' });
     md.release();
     md.updateMetadata({ title: 'Next Song', album: 'Album' });
   } finally { http.request = real; if (had === undefined) delete process.env.ICECAST_HOST; }
   // On a host where metadata is off (no ICECAST_HOST, not Linux) nothing is pushed at all.
-  if (pushed.length) assert.deepStrictEqual(pushed, ['LIVE: Kannaka interviews Nick — Kannaka Radio', 'Next Song — Album']);
+  if (pushed.length) assert.deepStrictEqual(pushed, ['LIVE: Kannaka interviews a guest - Kannaka Radio', 'Next Song - Album']);
 });
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

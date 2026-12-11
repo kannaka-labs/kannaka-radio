@@ -107,6 +107,9 @@ class IcecastSource {
     // Fires when a queued voice item (intro, oration, narration) starts on
     // /stream, so the state broadcast and the Icecast title can say so.
     this._onVoiceStart = opts.onVoiceStart || (() => {});
+    // Fires when a track starts on /stream (after onTrackStart), so the state
+    // broadcast says what is on air at the seam, not at the engine's advance.
+    this._onTrackOnAir = opts.onTrackOnAir || (() => {});
     // Fire after an item finished streaming: a voice item ({ path, meta }) or
     // a track. server/index.js feeds both to the on-air digest.
     this._onVoiceAired = opts.onVoiceAired || (() => {});
@@ -511,6 +514,10 @@ class IcecastSource {
       // narration time to compose+TTS+queue voice that drains AFTER this
       // track ends (in the gap before the next track starts).
       try { this._onTrackStart(track); } catch (_) {}
+      // The item is on /stream from now: tell listeners (index.js broadcasts
+      // the on-air state). Separate from onTrackStart, whose callers queue
+      // narration and stings.
+      try { this._onTrackOnAir(track); } catch (_) {}
       let aired = true;
       try {
         // A show resumed after a restart carries how far in to start.
@@ -604,6 +611,14 @@ class IcecastSource {
         }
       }
 
+      // Nothing of this track is left to air. Forget it before the advance:
+      // advanceTrack's state broadcast reads onAirTrack(), and a finished
+      // track still held there made the player show the PREVIOUS item for
+      // the whole next one (2026-12-11, "the songs playing need to update
+      // real time"). The voice queue above has drained, so /api/now-playing
+      // keeps the last song through orations as before.
+      this._currentTrack = null;
+      this._currentTrackStartedAt = null;
       // Track drained — signal end and let dj-engine pick the next one.
       try { this._onTrackEnd(track); } catch (_) {}
       try { this._djEngine.advanceTrack(track.file, { aired }); } catch (e) {

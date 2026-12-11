@@ -47,7 +47,7 @@ const { FloorManager } = require("./floor");
 // Forward-declared so VoiceDJ's getIcecastSource closure can capture it.
 // Actually instantiated near the bottom of init.
 let icecastSource = null;
-const { onAirView, stateView } = require("./lib/on-air-view");
+const { onAirView, stateView, streamSeamLagMs } = require("./lib/on-air-view");
 const { SyncManager } = require("./sync-manager");
 const { VoteManager } = require("./vote-manager");
 const WebRTCSignaling = require("./webrtc-signaling");
@@ -423,14 +423,29 @@ const djEngine = new DJEngine({
       // A sealed guest-show episode (consent-gated) gets no talk segment in
       // front of it: nothing of the DJ's sits between the show's own lines.
       if (!actual.commercial && !actual.guestSealed && voiceDJ.shouldTalk(actual)) {
-        // Broadcast a "talk_segment_pending" so clients know to pause music
-        broadcast({ type: "dj_talk_pending", timestamp: new Date().toISOString() });
+        // On /stream the talk segment is never in the audio (it is not
+        // injected; only intros and orations are), and the next track starts
+        // at once. Holding the now-playing side effects until the talk's
+        // text, TTS and estimated length had passed left the player, the
+        // phone lock screen and the Icecast title on the PREVIOUS item for
+        // 24-42 s of every 3rd-5th song (2026-12-11 journal: "DJ talk segment
+        // ended" → "icecast meta" for the song that started ~35 s earlier).
+        // So on /stream they go out now; the legacy web-only player still
+        // pauses for the talk and gets them when it ends.
+        const nowPlayingAtOnce = streamIsOnAir();
+        if (nowPlayingAtOnce) {
+          publishNowPlaying(actual);
+        } else {
+          // Broadcast a "talk_segment_pending" so clients know to pause music
+          broadcast({ type: "dj_talk_pending", timestamp: new Date().toISOString() });
+        }
 
         voiceDJ.executeTalkSegment(actual, () => {
           // Talk segment done — now publish the normal track-change side
-          // effects against the *actual* (post-switch) track.
-          broadcastState();
-          flux.publishTrackChange(actual);
+          // effects against the *actual* (post-switch) track. On /stream
+          // the now-playing ones already went out at the change: repeating
+          // them here could retitle an oration that started meanwhile.
+          if (!nowPlayingAtOnce) publishNowPlaying(actual);
           // Publish KANNAKA.attention.ear only once REAL perception lands.
           // Pre-fix this read getCurrentPerception() synchronously right after
           // hearTrack(), but hearTrack seeds `current` with the mock and only
@@ -438,18 +453,16 @@ const djEngine = new DJEngine({
           // received fabricated tempo/centroid/RMS/pitch on every single track
           // change and never once saw the real measurement. (#124)
           perception_.hearTrack(actual, (perc) => onTrackHeard(actual, perc));
-          // Push the new metadata to Icecast. The normal track-change path
-          // below does this; this branch did not, so every track that followed
-          // a DJ talk segment left /stream and /preview listeners looking at
-          // the PREVIOUS track's now-playing text until the next non-talk
-          // change came round. (#140)
+          // publishNowPlaying above pushes the Icecast title too. This branch
+          // once did not, so every track that followed a DJ talk segment left
+          // /stream and /preview listeners looking at the PREVIOUS track's
+          // now-playing text until the next non-talk change came round (#140).
           //
           // These two branches have now drifted in both directions — #124 was
           // the mirror image, where this branch published an ear event and the
-          // normal one did not. There is a test asserting both paths refresh
-          // Icecast metadata, because a comment saying "keep these in sync"
-          // has demonstrably not been enough.
-          try { require("./icecast-metadata").updateMetadata(actual); } catch (_) {}
+          // normal one did not. There is a test asserting both paths publish
+          // now-playing, because a comment saying "keep these in sync" has
+          // demonstrably not been enough.
           syncManager.trackChanged(actual.file);
           // Create market for the track
           if (gsHub && actual.title && orcMarketAskable(actual)) {
@@ -472,17 +485,15 @@ const djEngine = new DJEngine({
       }
 
       // ── Normal track change flow (exactly ONE broadcastState) ──
-      broadcastState();
-      flux.publishTrackChange(actual);
+      // State broadcast, Flux now-playing and the Icecast title (/stream and
+      // /preview players, ADR-0004 Phase 2 stopgap, no Liquidsoap).
+      publishNowPlaying(actual);
       // This is the COMMON track-change path, and it published no ear event at
       // all — only the talk-segment branch above did, and that one published
       // the mock. So KANNAKA.attention.ear was both fabricated and rare. Same
       // real-perception hook here, so an ear observation lands on every track
       // change that actually got measured. (#124)
       perception_.hearTrack(actual, (perc) => onTrackHeard(actual, perc));
-      // Push the same metadata to Icecast so listeners on /preview see
-      // a Now-Playing update (ADR-0004 Phase 2 stopgap, no Liquidsoap).
-      try { require("./icecast-metadata").updateMetadata(actual); } catch (_) {}
       // ── Voice intro on /stream — seam-correct timing ──
       // icecast-source's voice queue plays AFTER the current music drains
       // and BEFORE advancing to the next track. So when track A becomes
@@ -707,6 +718,31 @@ const musicGen = new MusicGenerator({
 
 // ── Shared config & broadcast helpers for routes ───────────
 
+/**
+ * The now-playing side effects of a track change: the player's state, Flux
+ * now-playing, and the Icecast title in-band players show. Both track-change
+ * branches call this (track-change-side-effects.test.js).
+ */
+function publishNowPlaying(actual) {
+  broadcastState();
+  flux.publishTrackChange(actual);
+  try { require("./icecast-metadata").updateMetadata(actual, { delayMs: icyTitleDelayMs() }); } catch (_) {}
+}
+
+/**
+ * How long to hold an Icecast title push so it lands in the in-band stream
+ * where the item's audio does: the seam lag while icecast-source drives
+ * /stream (lib/on-air-view streamSeamLagMs), else at once.
+ */
+function icyTitleDelayMs() {
+  return streamIsOnAir() ? streamSeamLagMs() : 0;
+}
+
+/** True when icecast-source drives /stream (talk segments are not in its audio). */
+function streamIsOnAir() {
+  try { return !!(icecastSource && icecastSource.status().running); } catch (_) { return false; }
+}
+
 function broadcastState() {
   const state = djEngine.getState();
   // Tell listeners what /stream is actually playing, not what the engine
@@ -722,6 +758,7 @@ function broadcastState() {
       onAirStartedAt: view.onAirStartedAt,
       serverNow: view.serverNow,
       streamLatencyHintSec: view.streamLatencyHintSec,
+      streamSeamLagSec: view.streamSeamLagSec,
       musicDir: MUSIC_DIR,
     }
   });
@@ -1587,9 +1624,13 @@ if (process.env.KANNAKA_ICECAST_SOURCE === "1") {
     // What finished streaming goes to the on-air digest (on-air-digest.js).
     onVoiceAired: (voice) => onAirDigest.aired(voice),
     onTrackAired: (track) => onAirDigest.trackAired(track, MUSIC_DIR),
+    // The track is on /stream now: the advance broadcast went out a beat
+    // before the stream picked the track up, so say it again at the seam,
+    // with the stream's own start time for the player's hold.
+    onTrackOnAir: () => broadcastState(),
     onVoiceStart: (voice) => {
       broadcastState();
-      try { require("./icecast-metadata").updateMetadata({ title: voice.label, album: voice.album || "Kannaka Radio" }); } catch (_) {}
+      try { require("./icecast-metadata").updateMetadata({ title: voice.label, album: voice.album || "Kannaka Radio" }, { delayMs: icyTitleDelayMs() }); } catch (_) {}
     },
     // Album-showcase narration hook. Bypasses executeOration's talk
     // lock (which collides with regular DJ track-intros). Calls

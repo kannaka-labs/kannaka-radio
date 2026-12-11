@@ -49,6 +49,23 @@ function streamLatencyHintSec(env = process.env) {
 }
 
 /**
+ * Milliseconds from the radio's seam (icecast-source starts writing an item
+ * into ffmpeg) to the moment that item's audio leaves the encoder for Icecast.
+ * Measured on O1 2026-12-11 over 13 seams (8 songs/ads, 5 voice items) by
+ * finding each source file inside a /stream capture: 2.7-4.5 s, median 3.5 s.
+ * It is MP3 still queued in the stdin pipe and ffmpeg's -re pacing when the
+ * next file starts: the loop moves on 200 ms before its estimate of the end,
+ * so the backlog creeps up ~0.2 s a seam until the pipe fills and it resets.
+ * A listener hears the seam this much later, on top of streamLatencyHintSec.
+ * Env KANNAKA_STREAM_SEAM_LAG_MS overrides; 0 turns it off.
+ */
+function streamSeamLagMs(env = process.env) {
+  const v = env.KANNAKA_STREAM_SEAM_LAG_MS;
+  if (v !== undefined && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0) return Math.round(Number(v));
+  return 3500;
+}
+
+/**
  * The on-air view plus its timing, for /api/state and the "state" broadcast.
  * `onAirStartedAt` is the SERVER clock (ms) at the seam the current item
  * began on /stream: the voice item's start, the stream's track start when the
@@ -67,7 +84,10 @@ function stateView(djEngine, icecastSource, now = Date.now(), env = process.env)
   else if (dj && typeof icecastSource.onAirStartedAt === "function" && onAir && view.current && view.current.file === onAir.file) {
     onAirStartedAt = icecastSource.onAirStartedAt() || onAirStartedAt;
   }
-  return { ...view, voice: Boolean(view.voice), onAirStartedAt, serverNow: now, streamLatencyHintSec: streamLatencyHintSec(env) };
+  // The seam lag applies to what icecast-source drives; elsewhere the engine's
+  // seam is the listener's.
+  const streamSeamLagSec = dj ? streamSeamLagMs(env) / 1000 : 0;
+  return { ...view, voice: Boolean(view.voice), onAirStartedAt, serverNow: now, streamLatencyHintSec: streamLatencyHintSec(env), streamSeamLagSec };
 }
 
-module.exports = { onAirView, stateView, streamLatencyHintSec };
+module.exports = { onAirView, stateView, streamLatencyHintSec, streamSeamLagMs };

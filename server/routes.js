@@ -990,6 +990,7 @@ module.exports = function setupRoutes(deps) {
         onAirStartedAt: view.onAirStartedAt,
         serverNow: view.serverNow,
         streamLatencyHintSec: view.streamLatencyHintSec,
+        streamSeamLagSec: view.streamSeamLagSec,
         musicDir: config.getMusicDir(),
         isLive: live.state.active,
         djVoice: { enabled: voiceDJ.isEnabled() },
