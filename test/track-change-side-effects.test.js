@@ -54,21 +54,51 @@ function normalBranch() {
 
 console.log('\ntrack-change-side-effects.test.js');
 
-test('#140 the talk-segment path refreshes Icecast metadata', () => {
-  assert.ok(/updateMetadata\(actual\)/.test(talkSegmentBranch()),
+/** The head of the talk-segment branch: what runs AT the change, before executeTalkSegment(. */
+function talkSegmentHead() {
+  const start = SRC.indexOf('voiceDJ.shouldTalk(actual)');
+  const end = SRC.indexOf('voiceDJ.executeTalkSegment(actual', start);
+  assert.ok(start > 0 && end > start, 'could not locate the head of the talk-segment branch');
+  return SRC.slice(start, end);
+}
+
+/** publishNowPlaying's body. */
+function publishNowPlayingBody() {
+  const start = SRC.indexOf('function publishNowPlaying(actual)');
+  assert.ok(start > 0, 'publishNowPlaying not found');
+  return SRC.slice(start, SRC.indexOf('\n}', start));
+}
+
+test('#140 the now-playing side effects live in one function: state, Flux, Icecast title', () => {
+  const body = publishNowPlayingBody();
+  assert.ok(/broadcastState\(\)/.test(body), 'no state broadcast');
+  assert.ok(/flux\.publishTrackChange\(actual\)/.test(body), 'no Flux now-playing');
+  assert.ok(/updateMetadata\(actual\)/.test(body), 'no Icecast title');
+  const hits = (SRC.match(/updateMetadata\(actual\)/g) || []).length;
+  assert.strictEqual(hits, 1, `the track-change Icecast title is pushed from one place, found ${hits}`);
+});
+
+test('#140 the talk-segment path publishes now-playing after the talk when not on /stream', () => {
+  assert.ok(/if \(!nowPlayingAtOnce\) publishNowPlaying\(actual\)/.test(talkSegmentBranch()),
     'a track airing after a DJ segment must update now-playing, or listeners ' +
     'keep seeing the previous track');
 });
 
-test('#140 the normal path still refreshes Icecast metadata', () => {
-  assert.ok(/updateMetadata\(actual\)/.test(normalBranch()),
-    'the path that already worked must keep working');
+test('2026-12-11 on /stream the talk-segment path names the new track AT the change', () => {
+  const head = talkSegmentHead();
+  assert.ok(/const nowPlayingAtOnce = streamIsOnAir\(\)/.test(head),
+    'the branch must ask whether /stream is on air');
+  assert.ok(/if \(nowPlayingAtOnce\) \{\s*publishNowPlaying\(actual\);/.test(head),
+    'the talk is not in /stream audio: the song starting now must be named now, not ~35 s later');
+  // The page freezes its text on dj_talk_pending; /stream listeners must not get it.
+  const pending = head.indexOf('dj_talk_pending');
+  assert.ok(pending > 0 && pending > head.indexOf('} else {'),
+    'dj_talk_pending goes out only for the legacy, paused web player');
 });
 
-test('#140 exactly the two track-change paths refresh metadata', () => {
-  const hits = (SRC.match(/updateMetadata\(actual\)/g) || []).length;
-  assert.strictEqual(hits, 2,
-    `expected one call per track-change branch, found ${hits}`);
+test('#140 the normal path publishes now-playing', () => {
+  assert.ok(/publishNowPlaying\(actual\)/.test(normalBranch()),
+    'the path that already worked must keep working');
 });
 
 test('#124 both paths publish an ear attention event (the mirror drift)', () => {
@@ -84,9 +114,9 @@ test('both paths announce the change to sync clients', () => {
   assert.ok(/syncManager\.trackChanged\(actual\.file\)/.test(normalBranch()));
 });
 
-test('both paths publish the track change to Flux', () => {
-  assert.ok(/flux\.publishTrackChange\(actual\)/.test(talkSegmentBranch()));
-  assert.ok(/flux\.publishTrackChange\(actual\)/.test(normalBranch()));
+test('Flux hears each track change from publishNowPlaying, once', () => {
+  const hits = (SRC.match(/flux\.publishTrackChange\(actual\)/g) || []).length;
+  assert.strictEqual(hits, 1, `expected the one call inside publishNowPlaying, found ${hits}`);
 });
 
 console.log(`\n${'─'.repeat(50)}`);

@@ -4426,8 +4426,12 @@ function handleDJTalkPending() {
       _preTalkVolume = audio.volume;
       audio.pause();
     }
+    // Only a paused, per-file player waits for the talk. On /stream the
+    // server's state already says what airs (an oration is a voice item at
+    // its seam), and freezing the text here left it on the previous item
+    // for the talk's whole estimated length (2026-12-11).
+    _inTalkSegment = true;
   }
-  _inTalkSegment = true;
 }
 
 function handleDJTalkSegment(msg) {
@@ -4436,13 +4440,14 @@ function handleDJTalkSegment(msg) {
   var audioEl = document.getElementById('djVoiceAudio');
   var audio = document.getElementById('audio');
 
-  _inTalkSegment = true;
-
   // Same reason as handleDJTalkPending: in DJ mode <audio> is /stream and
   // the talk segment is already in-stream — pausing/resuming a live icecast
   // mount is what drifted listeners apart. Skip the pause AND the separate
   // djVoiceAudio playback in DJ mode (the talk is already audible inline).
   var skipLocalPlayback = (currentMode === 'dj');
+  // ...and do not freeze the now-playing text there either: the state
+  // broadcasts follow /stream's own seams (handleDJTalkPending).
+  if (!skipLocalPlayback) _inTalkSegment = true;
 
   // Pause music if not already paused (only for non-stream modes)
   if (!skipLocalPlayback && audio && !audio.paused) {
