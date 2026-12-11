@@ -872,6 +872,14 @@ class VoiceDJ {
 
   // ── Talk segment scheduling ──────────────────────────────
 
+  /** True when icecast-source drives /stream (talk segments are text only there). */
+  _streamOnAir() {
+    try {
+      const ics = this._getIcecastSource && this._getIcecastSource();
+      return !!(ics && typeof ics.status === "function" && ics.status().running);
+    } catch (_) { return false; }
+  }
+
   /**
    * Called on every track change. Returns true if a talk segment should fire
    * INSTEAD of advancing to the next track.
@@ -954,6 +962,27 @@ class VoiceDJ {
       // The safety timer may already have released the segment while the
       // text was composing; speaking now would air a segment nobody holds.
       if (finished) return;
+
+      // On /stream the talk segment is never put in the audio (only intros
+      // and orations are injected), so synthesising it, and running
+      // `kannaka hear` on it, spent O1's CPU on speech nobody heard. There it
+      // goes to the player's monologue as text only; on-air audio is
+      // unchanged. The web-only player still speaks it (below).
+      if (this._streamOnAir()) {
+        const words = talkText.split(/\s+/).filter(Boolean).length;
+        const shownMs = Math.min(90000, Math.max(10000, (words / 3) * 1000));
+        this._broadcast({
+          type: "dj_talk_segment",
+          text: talkText,
+          duration: shownMs,
+          textOnly: true,
+          mood: this._currentMood,
+          timestamp: new Date().toISOString(),
+        });
+        console.log(`   \u{1F399} DJ TALK (text only, not on /stream) [${this._currentMood}] (${words} words): "${talkText.substring(0, 80)}..."`);
+        finish();
+        return;
+      }
 
       this._speaking = true;
       this._generateTTS(talkText, (err, audioPath, text) => {

@@ -4446,7 +4446,9 @@ function handleDJTalkSegment(msg) {
   // the talk segment is already in-stream — pausing/resuming a live icecast
   // mount is what drifted listeners apart. Skip the pause AND the separate
   // djVoiceAudio playback in DJ mode (the talk is already audible inline).
-  var skipLocalPlayback = (currentMode === 'dj');
+  // A text-only talk (the station is on /stream, where talks are not spoken)
+  // has nothing to play and nothing to pause for, in any mode.
+  var skipLocalPlayback = (currentMode === 'dj') || !!msg.textOnly;
   // ...and do not freeze the now-playing text there either: the state
   // broadcasts follow /stream's own seams (handleDJTalkPending).
   if (!skipLocalPlayback) _inTalkSegment = true;
