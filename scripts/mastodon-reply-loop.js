@@ -22,7 +22,7 @@ const path = require("path");
 const os = require("os");
 const { MastodonAdapter } = require("../server/broadcasters/mastodon-adapter");
 const voiceWriteback = require("../server/voice-writeback");
-const { scoreResonance, draftReply, gateReply, KANNAKA_BIN, stripHtml } = require("./lib/kannaka-reply");
+const { scoreResonance, draftReply, gateReply, KANNAKA_BIN, stripHtml, skipWhy, tallySkip, tallyLine } = require("./lib/kannaka-reply");
 const COMPOSER = "kannaka ask via mastodon-reply-loop.js";
 // Remember with the same binary (and so the same store) that composes.
 voiceWriteback.configure({ bin: KANNAKA_BIN });
@@ -81,6 +81,7 @@ async function main() {
   const newest = mentions.length ? mentions[0].notifId : state.last_notif_id;
 
   // Oldest→newest so caps apply chronologically.
+  const tally = {};
   for (const m of mentions.slice().reverse()) {
     if (state.days[today] >= cfg.daily_cap) break;
     if (state.seen[m.statusId]) continue;
@@ -99,7 +100,7 @@ async function main() {
     const info = {};
     const reply = await draftReply(text, m.author, "Mastodon", 480, info);
     const gate = gateReply({ reply, info, parentText: text, composer: COMPOSER, live, private: isDm });
-    if (!reply) { console.log(`  @${m.author} SKIP (kannaka declined)`); continue; }
+    if (!reply) { tallySkip(tally, info); console.log(`  @${m.author} SKIP (${skipWhy(info)})`); continue; }
     console.log(`  @${m.author} draft: "${reply}"`);
     if (!gate.allow) { console.log(`  @${m.author} SKIP — confab gate: ${gate.reason}`); continue; }
 
@@ -119,7 +120,7 @@ async function main() {
   state.last_notif_id = newest;
   saveState(state);
   await voiceWriteback.flush(); // let the write-backs to her store finish
-  console.log(`[masto-reply] done: ${state.days[today]}/${cfg.daily_cap} today`);
+  console.log(`[masto-reply] done: ${state.days[today]}/${cfg.daily_cap} today; ${tallyLine(tally)}`);
 }
 
 main().catch((e) => { console.error("fatal:", e.message); process.exit(2); });
