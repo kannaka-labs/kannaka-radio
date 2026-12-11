@@ -84,6 +84,12 @@ function stateView(djEngine, icecastSource, now = Date.now(), env = process.env)
   else if (dj && typeof icecastSource.onAirStartedAt === "function" && onAir && view.current && view.current.file === onAir.file) {
     onAirStartedAt = icecastSource.onAirStartedAt() || onAirStartedAt;
   }
+  // Between items on /stream (the engine just advanced; the stream starts the
+  // new track within milliseconds) the seam is now. With no time at all the
+  // player painted at once: the text and the lock screen changed one seam lag
+  // plus the listener's buffer (~7-9 s) before the song did (measured live
+  // 2026-12-11 after #490; getState() carries no trackStartedAt).
+  if (dj && !view.voice && !onAir && !onAirStartedAt) onAirStartedAt = now;
   // The seam lag applies to what icecast-source drives; elsewhere the engine's
   // seam is the listener's.
   const streamSeamLagSec = dj ? streamSeamLagMs(env) / 1000 : 0;

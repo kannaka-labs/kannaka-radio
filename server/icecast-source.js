@@ -110,6 +110,9 @@ class IcecastSource {
     // Fires when a track starts on /stream (after onTrackStart), so the state
     // broadcast says what is on air at the seam, not at the engine's advance.
     this._onTrackOnAir = opts.onTrackOnAir || (() => {});
+    // Fires each time ffmpeg (re)connects to Icecast: a fresh source mount has
+    // no title, so the next item on air must push its own (index.js).
+    this._onEncoderStart = opts.onEncoderStart || (() => {});
     // Fire after an item finished streaming: a voice item ({ path, meta }) or
     // a track. server/index.js feeds both to the on-air digest.
     this._onVoiceAired = opts.onVoiceAired || (() => {});
@@ -425,6 +428,7 @@ class IcecastSource {
       url,
     ];
     this._ffmpeg = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] });
+    try { this._onEncoderStart(); } catch (_) {}
     this._ffmpeg.stderr.on("data", (chunk) => {
       const line = chunk.toString();
       // Only surface meaningful lines — ffmpeg's startup banner is noisy.
