@@ -87,7 +87,10 @@ const DEFAULTS = {
   icecastPort: 8000,
   icecastMount: "/stream",
   icecastUser: "source",
-  icecastPassword: process.env.ICECAST_SOURCE_PASSWORD || "kannaka_source_2026",
+  // No password default: it comes from ICECAST_SOURCE_PASSWORD (or
+  // opts.icecastPassword), read when the source is built. Without one, start()
+  // refuses to run (fail closed) rather than connect with a password that was
+  // published in this repository.
   // ffmpeg will sleep based on MP3 frame durations when -re is set, so the
   // input rate matches realtime regardless of how fast we feed it.
 };
@@ -124,6 +127,7 @@ class IcecastSource {
     this._prepareVoice = typeof opts.prepareVoice === "function" ? opts.prepareVoice : null;
     this._currentVoiceStartedAt = null;
     this._cfg = Object.assign({}, DEFAULTS);
+    this._cfg.icecastPassword = opts.icecastPassword || process.env.ICECAST_SOURCE_PASSWORD || "";
     this._ffmpeg = null;
     this._running = false;
     this._currentTrackFile = null;
@@ -302,7 +306,11 @@ class IcecastSource {
   }
 
   start() {
-    if (this._running) return;
+    if (this._running) return true;
+    if (!this._outputUrl && !this._cfg.icecastPassword) {
+      console.error("[icecast-source] NOT STARTING: ICECAST_SOURCE_PASSWORD is not set. /stream has no source until it is (put Icecast's <source-password> in the radio's env, e.g. ~/.kannaka-radio.env).");
+      return false;
+    }
     this._running = true;
     this._spawnFfmpeg();
     // Kick off the playback loop on next tick so dj-engine listeners are wired.
@@ -312,6 +320,7 @@ class IcecastSource {
       console.warn("[icecast-source] _loop() unhandled error:", e && e.message);
     }));
     console.log("\u{1F4FB} icecast-source: starting (mount " + this._cfg.icecastMount + ")");
+    return true;
   }
 
   /**

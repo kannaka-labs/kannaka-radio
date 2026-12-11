@@ -4,7 +4,9 @@
 # pushing to localhost:8000/preview. Runs under systemd (auto-restart on crash).
 set -u
 MUSIC=/home/opc/kannaka-radio/music
-ICECAST_URL="icecast://source:kannaka_source_2026@127.0.0.1:8000/preview"
+# No default password: fail closed with a clear line when it is not set.
+: "${ICECAST_SOURCE_PASSWORD:?ICECAST_SOURCE_PASSWORD must be set to the Icecast source-password}"
+ICECAST_URL="icecast://source:${ICECAST_SOURCE_PASSWORD}@127.0.0.1:8000/preview"
 PLAYLIST=/tmp/kannaka-preview.m3u8
 # Build a concat-format playlist over the One More Life v2 files.
 {
