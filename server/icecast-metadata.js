@@ -32,7 +32,11 @@ let _lastTitle = null;
 // updateMetadata a no-op until release().
 let _held = false;
 function hold(track) { _held = false; updateMetadata(track); _held = true; }
-function release() { _held = false; _lastTitle = null; }
+function release() { cancelPending(); _held = false; _lastTitle = null; }
+// A title scheduled for the moment its audio leaves the encoder (when.delayMs).
+// The newest call wins: a later push, scheduled or not, replaces it.
+let _pending = null;
+function cancelPending() { if (_pending) { clearTimeout(_pending); _pending = null; } }
 let _enabled = !!process.env.ICECAST_HOST || (process.platform === "linux");
 
 // Typographic punctuation -> ASCII. In-band ICY titles carry no charset:
@@ -62,9 +66,20 @@ function icyTitle(track) {
 
 /**
  * Push a metadata update for the current track. Idempotent: the same title
- * twice in a row is skipped.
+ * twice in a row is skipped. `when.delayMs` holds the push that long: Icecast
+ * stamps the title into the in-band stream at the byte it is sending when the
+ * push lands, and /stream's audio leaves the encoder seconds after the
+ * radio's seam (lib/on-air-view streamSeamLagMs), so an immediate push put
+ * the title seconds ahead of the song in VLC and car players.
  */
-function updateMetadata(track) {
+function updateMetadata(track, when = {}) {
+  cancelPending();
+  const delayMs = Number(when && when.delayMs) || 0;
+  if (delayMs > 0) {
+    _pending = setTimeout(() => { _pending = null; updateMetadata(track); }, delayMs);
+    if (_pending.unref) _pending.unref();
+    return;
+  }
   if (_held) return; // a live feed owns the title until release()
   if (!_enabled || !track) return;
   // Format: "Title - Album". Icecast's `song` field is a single string; most

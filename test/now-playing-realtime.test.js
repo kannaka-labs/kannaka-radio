@@ -123,6 +123,40 @@ console.log("\nnow-playing-realtime.test.js");
     assert.strictEqual(icyTitle({ title: "04_dx_dt", album: "Deep Cuts" }), "04_dx_dt - Deep Cuts");
   });
 
+  await test("stateView carries the measured encoder lag for /stream, and none off it", () => {
+    const { streamSeamLagMs } = require("../server/lib/on-air-view");
+    assert.strictEqual(streamSeamLagMs({}), 3500);
+    assert.strictEqual(streamSeamLagMs({ KANNAKA_STREAM_SEAM_LAG_MS: "2800" }), 2800);
+    assert.strictEqual(streamSeamLagMs({ KANNAKA_STREAM_SEAM_LAG_MS: "0" }), 0);
+    assert.strictEqual(streamSeamLagMs({ KANNAKA_STREAM_SEAM_LAG_MS: "nope" }), 3500);
+    const song = { file: "a.mp3", title: "A" };
+    const eng = (channel) => ({ getState: () => ({ channel, current: song, trackStartedAt: 5 }) });
+    const src = { onAirTrack: () => song, onAirStartedAt: () => 7, onAirVoice: () => null };
+    assert.strictEqual(stateView(eng("dj"), src, 10, {}).streamSeamLagSec, 3.5);
+    assert.strictEqual(stateView(eng("music"), src, 10, {}).streamSeamLagSec, 0);
+    assert.strictEqual(stateView(eng("dj"), null, 10, {}).streamSeamLagSec, 0);
+  });
+
+  await test("a delayed Icecast title lands after the delay, and a newer push replaces a pending one", async () => {
+    const http = require("http");
+    const md = require("../server/icecast-metadata");
+    const real = http.request;
+    const pushed = [];
+    http.request = (opts) => { pushed.push(decodeURIComponent(String(opts.path).split("song=")[1] || "")); return { on() {}, end() {} }; };
+    try {
+      md.release();
+      md.updateMetadata({ title: "Intro", album: "Kannaka Radio" }, { delayMs: 40 });
+      md.updateMetadata({ title: "Song B", album: "Album" }, { delayMs: 40 }); // replaces the intro
+      assert.deepStrictEqual(pushed, [], "nothing goes out before the delay");
+      await new Promise((r) => setTimeout(r, 120));
+      md.updateMetadata({ title: "Song C", album: "Album" }, { delayMs: 40 });
+      md.updateMetadata({ title: "LIVE", album: "Kannaka Radio" }); // an immediate push cancels the pending one
+      await new Promise((r) => setTimeout(r, 120));
+    } finally { http.request = real; md.release(); }
+    // Metadata is off on a host with no ICECAST_HOST that is not Linux: nothing is pushed there.
+    if (pushed.length) assert.deepStrictEqual(pushed, ["Song B - Album", "LIVE - Kannaka Radio"]);
+  });
+
   const html = fs.readFileSync(path.join(__dirname, "..", "workspace", "index.html"), "utf8");
   const fnSrc = (name) => {
     const start = html.indexOf(`function ${name}(`);

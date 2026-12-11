@@ -47,7 +47,7 @@ const { FloorManager } = require("./floor");
 // Forward-declared so VoiceDJ's getIcecastSource closure can capture it.
 // Actually instantiated near the bottom of init.
 let icecastSource = null;
-const { onAirView, stateView } = require("./lib/on-air-view");
+const { onAirView, stateView, streamSeamLagMs } = require("./lib/on-air-view");
 const { SyncManager } = require("./sync-manager");
 const { VoteManager } = require("./vote-manager");
 const WebRTCSignaling = require("./webrtc-signaling");
@@ -726,7 +726,16 @@ const musicGen = new MusicGenerator({
 function publishNowPlaying(actual) {
   broadcastState();
   flux.publishTrackChange(actual);
-  try { require("./icecast-metadata").updateMetadata(actual); } catch (_) {}
+  try { require("./icecast-metadata").updateMetadata(actual, { delayMs: icyTitleDelayMs() }); } catch (_) {}
+}
+
+/**
+ * How long to hold an Icecast title push so it lands in the in-band stream
+ * where the item's audio does: the seam lag while icecast-source drives
+ * /stream (lib/on-air-view streamSeamLagMs), else at once.
+ */
+function icyTitleDelayMs() {
+  return streamIsOnAir() ? streamSeamLagMs() : 0;
 }
 
 /** True when icecast-source drives /stream (talk segments are not in its audio). */
@@ -749,6 +758,7 @@ function broadcastState() {
       onAirStartedAt: view.onAirStartedAt,
       serverNow: view.serverNow,
       streamLatencyHintSec: view.streamLatencyHintSec,
+      streamSeamLagSec: view.streamSeamLagSec,
       musicDir: MUSIC_DIR,
     }
   });
@@ -1620,7 +1630,7 @@ if (process.env.KANNAKA_ICECAST_SOURCE === "1") {
     onTrackOnAir: () => broadcastState(),
     onVoiceStart: (voice) => {
       broadcastState();
-      try { require("./icecast-metadata").updateMetadata({ title: voice.label, album: voice.album || "Kannaka Radio" }); } catch (_) {}
+      try { require("./icecast-metadata").updateMetadata({ title: voice.label, album: voice.album || "Kannaka Radio" }, { delayMs: icyTitleDelayMs() }); } catch (_) {}
     },
     // Album-showcase narration hook. Bypasses executeOration's talk
     // lock (which collides with regular DJ track-intros). Calls

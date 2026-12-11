@@ -73,8 +73,9 @@ test('#140 the now-playing side effects live in one function: state, Flux, Iceca
   const body = publishNowPlayingBody();
   assert.ok(/broadcastState\(\)/.test(body), 'no state broadcast');
   assert.ok(/flux\.publishTrackChange\(actual\)/.test(body), 'no Flux now-playing');
-  assert.ok(/updateMetadata\(actual\)/.test(body), 'no Icecast title');
-  const hits = (SRC.match(/updateMetadata\(actual\)/g) || []).length;
+  assert.ok(/updateMetadata\(actual, \{ delayMs: icyTitleDelayMs\(\) \}\)/.test(body),
+    'no Icecast title, or not held until the audio leaves the encoder');
+  const hits = (SRC.match(/updateMetadata\(actual\b/g) || []).length;
   assert.strictEqual(hits, 1, `the track-change Icecast title is pushed from one place, found ${hits}`);
 });
 

@@ -46,9 +46,16 @@ check("a zero buffer still honours the burst; a future seam counts as age 0", ()
   assert.strictEqual(delay(10_000, 9_000, 4.1, 0), 4100);
 });
 
+check("the encoder lag (2026-12-11: 2.7-4.5 s from the server seam to /stream) adds to the hold", () => {
+  assert.strictEqual(delay(10_000, 10_000, 4.1, 2.4, 3.5), 10000);
+  assert.strictEqual(delay(10_000, 13_000, 4.1, 2.4, 3.5), 7000);
+  assert.strictEqual(delay(10_000, 10_000, 4.1, 2.4, undefined), 6500, "an older server without the field holds as before");
+  assert.strictEqual(delay(10_000, 10_000, 4.1, null, 3.5), 0, "a page not on /stream still paints at once");
+});
+
 check("applyState paints the now-playing text through the delay, and clears the previous hold", () => {
   const src = functionSource("applyState");
-  assert.ok(/onAirDisplayDelayMs\(s\.onAirStartedAt, s\.serverNow, s\.streamLatencyHintSec, liveBufferedAheadSec\(\)\)/.test(src), "delay computed from the server's seam timing and the page's buffer");
+  assert.ok(/onAirDisplayDelayMs\(s\.onAirStartedAt, s\.serverNow, s\.streamLatencyHintSec, liveBufferedAheadSec\(\), s\.streamSeamLagSec\)/.test(src), "delay computed from the server's seam timing and the page's buffer");
   assert.ok(/clearTimeout\(_npPaintTimer\)/.test(src), "an earlier pending paint is cancelled");
   assert.ok(/setTimeout\(paintNowPlaying, npDelay\)/.test(src), "the paint is deferred by the delay");
   assert.ok(/else paintNowPlaying\(\)/.test(src), "and painted at once when there is nothing to wait for");
