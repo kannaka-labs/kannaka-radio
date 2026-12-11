@@ -184,6 +184,18 @@ console.log("\nnow-playing-realtime.test.js");
     }
   });
 
+  await test("the advance broadcast between items carries a seam time, so the player holds it", async () => {
+    // Live 2026-12-11 after #490: onAirStartedAt was null here, the page painted
+    // at once, and the text and lock screen led the song by ~7-9 s.
+    const said = await runLoop([A, B, C]);
+    for (const s of said.filter((x) => x.why === "advance")) {
+      assert.ok(Number.isFinite(s.onAirStartedAt) && s.onAirStartedAt > 1, `no seam time on the advance broadcast for ${s.title}`);
+    }
+    const eng = { getState: () => ({ channel: "dj", current: B }) };
+    const idle = { onAirTrack: () => null, onAirStartedAt: () => null, onAirVoice: () => null };
+    assert.strictEqual(stateView(eng, idle, 12345, {}).onAirStartedAt, 12345);
+  });
+
   // ── The first item after a restart gets a title (2026-12-11: the Icecast
   // title was None after the #490 deploy while the state said "Receipts"). ──
 
