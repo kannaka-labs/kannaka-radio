@@ -565,7 +565,15 @@ class NATSClient extends EventEmitter {
     const sock = this._client;
     // `writable === false` rather than `!writable`: test doubles and a socket
     // mid-handshake leave the property undefined, and those are not failures.
-    if (!sock || sock.destroyed || sock.writable === false) {
+    // `connecting === true`: the TCP connect has not finished, so CONNECT
+    // (written in the socket's connect handler) has not gone out yet. A write
+    // now is queued by the socket ahead of it. Node runs a pending write before
+    // anything written later, CONNECT included, so the server sees this PUB
+    // before the client has authenticated. The server then judges it with the
+    // no-auth (anon) user's permissions. On 2026-12-11 the radio's first
+    // RADIO.events.now_playing after a restart was refused that way
+    // ("Publish Violation", 3 ms after connect) and every later one was allowed.
+    if (!sock || sock.destroyed || sock.writable === false || sock.connecting === true) {
       this._droppedPublishes = (this._droppedPublishes || 0) + 1;
       return false;
     }
