@@ -174,6 +174,7 @@ function sameLengthTamper(file) {
   assert.strictEqual(Buffer.byteLength(text), fs.statSync(file).size, 'the tamper keeps the size');
   fs.writeFileSync(file, text);
 }
+const OLD_T = 1_700_000_000;
 function spin(ms) { const end = Date.now() + ms; while (Date.now() < end) { /* a later clock tick */ } }
 
 check('a same-length tamper that puts the old mtime back is seen by the public view (it was served from the cache)', () => {
@@ -183,12 +184,13 @@ check('a same-length tamper that puts the old mtime back is seen by the public v
   // As if the log had been written long ago: the read is cached as settled.
   gw._setClock(() => Date.now() + 60_000);
   try {
+    // Whole seconds, so the mtime put back is exactly the one that was read.
+    fs.utimesSync(st.P.withdrawalsFile, OLD_T, OLD_T);
     assert.strictEqual(gw.publicView(st.P.withdrawalsFile).chainBreaks, 0);
-    const before = fs.statSync(st.P.withdrawalsFile);
     spin(50);
     sameLengthTamper(st.P.withdrawalsFile);
-    fs.utimesSync(st.P.withdrawalsFile, before.atime, before.mtime);
-    assert.strictEqual(fs.statSync(st.P.withdrawalsFile).mtimeMs, before.mtimeMs);
+    fs.utimesSync(st.P.withdrawalsFile, OLD_T, OLD_T);
+    assert.strictEqual(fs.statSync(st.P.withdrawalsFile).mtimeMs, OLD_T * 1000);
     assert.ok(gw.publicView(st.P.withdrawalsFile).chainBreaks > 0, 'the tamper is not seen');
   } finally { gw._setClock(null); }
 });
@@ -197,11 +199,11 @@ check('a same-length tamper in the same clock tick as the last read is seen (a r
   const st = tmpStation();
   gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-a', channel: 'operator', secret: SECRET });
   gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-b', channel: 'operator', secret: SECRET });
+  fs.utimesSync(st.P.withdrawalsFile, OLD_T, OLD_T);
   assert.strictEqual(gw.publicView(st.P.withdrawalsFile).chainBreaks, 0);
-  const before = fs.statSync(st.P.withdrawalsFile);
   sameLengthTamper(st.P.withdrawalsFile);
-  // The stat a coarse filesystem clock would give for a write in the same tick.
-  fs.utimesSync(st.P.withdrawalsFile, before.atime, before.mtime);
+  // The stat a coarse filesystem clock would give for a write in the same tick: the mtime that was read.
+  fs.utimesSync(st.P.withdrawalsFile, OLD_T, OLD_T);
   assert.ok(gw.publicView(st.P.withdrawalsFile).chainBreaks > 0, 'the tamper is not seen');
 });
 
