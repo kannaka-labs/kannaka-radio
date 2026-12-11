@@ -165,6 +165,63 @@ check('the public view leaks no guest id, sender, note or request id; the hash c
   assert.ok(gw.publicView(st.P.withdrawalsFile).chainBreaks > 0);
 });
 
+/** Rewrites row 0's `at` with another of the same length: the file's size is unchanged. */
+function sameLengthTamper(file) {
+  const lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/);
+  const r0 = JSON.parse(lines[0]);
+  r0.at = r0.at.replace(/^\d{4}/, (y) => String(Number(y) === 2020 ? 2021 : 2020));
+  const text = [JSON.stringify(r0), ...lines.slice(1)].join('\n') + '\n';
+  assert.strictEqual(Buffer.byteLength(text), fs.statSync(file).size, 'the tamper keeps the size');
+  fs.writeFileSync(file, text);
+}
+function spin(ms) { const end = Date.now() + ms; while (Date.now() < end) { /* a later clock tick */ } }
+
+check('a same-length tamper that puts the old mtime back is seen by the public view (it was served from the cache)', () => {
+  const st = tmpStation();
+  gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-a', channel: 'operator', secret: SECRET });
+  gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-b', channel: 'operator', secret: SECRET });
+  // As if the log had been written long ago: the read is cached as settled.
+  gw._setClock(() => Date.now() + 60_000);
+  try {
+    assert.strictEqual(gw.publicView(st.P.withdrawalsFile).chainBreaks, 0);
+    const before = fs.statSync(st.P.withdrawalsFile);
+    spin(50);
+    sameLengthTamper(st.P.withdrawalsFile);
+    fs.utimesSync(st.P.withdrawalsFile, before.atime, before.mtime);
+    assert.strictEqual(fs.statSync(st.P.withdrawalsFile).mtimeMs, before.mtimeMs);
+    assert.ok(gw.publicView(st.P.withdrawalsFile).chainBreaks > 0, 'the tamper is not seen');
+  } finally { gw._setClock(null); }
+});
+
+check('a same-length tamper in the same clock tick as the last read is seen (a racily-clean file is re-read)', () => {
+  const st = tmpStation();
+  gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-a', channel: 'operator', secret: SECRET });
+  gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-b', channel: 'operator', secret: SECRET });
+  assert.strictEqual(gw.publicView(st.P.withdrawalsFile).chainBreaks, 0);
+  const before = fs.statSync(st.P.withdrawalsFile);
+  sameLengthTamper(st.P.withdrawalsFile);
+  // The stat a coarse filesystem clock would give for a write in the same tick.
+  fs.utimesSync(st.P.withdrawalsFile, before.atime, before.mtime);
+  assert.ok(gw.publicView(st.P.withdrawalsFile).chainBreaks > 0, 'the tamper is not seen');
+});
+
+check('a log that has stopped changing is still read once and then served from the cache', () => {
+  const st = tmpStation();
+  gw.withdraw(st.P.withdrawalsFile, { guest: 'writer-a', channel: 'operator', secret: SECRET });
+  gw._setClock(() => Date.now() + 60_000);
+  try {
+    const a = gw.readLog(st.P.withdrawalsFile, quiet);
+    assert.strictEqual(gw.readLog(st.P.withdrawalsFile, quiet), a);
+  } finally { gw._setClock(null); }
+  // A fresh one is not trusted from the cache, and still reads the same.
+  const st2 = tmpStation();
+  gw.withdraw(st2.P.withdrawalsFile, { guest: 'writer-a', channel: 'operator', secret: SECRET });
+  const b = gw.readLog(st2.P.withdrawalsFile, quiet);
+  const c = gw.readLog(st2.P.withdrawalsFile, quiet);
+  assert.notStrictEqual(c, b);
+  assert.deepStrictEqual(c, b);
+});
+
 check('guest-show labels get no stings (nothing unseen is queued ahead of a guest intro)', () => {
   const { showGetsStings } = require('../server/sound-library');
   assert.strictEqual(showGetsStings('Guest Showcase intro'), false);
