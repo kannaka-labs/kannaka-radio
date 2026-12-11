@@ -96,4 +96,42 @@ function stateView(djEngine, icecastSource, now = Date.now(), env = process.env)
   return { ...view, voice: Boolean(view.voice), onAirStartedAt, serverNow: now, streamLatencyHintSec: streamLatencyHintSec(env), streamSeamLagSec };
 }
 
-module.exports = { onAirView, stateView, streamLatencyHintSec, streamSeamLagMs };
+/** The bus subject the radio publishes its own now-playing on (inside its RADIO.> ACL). */
+const NOW_PLAYING_SUBJECT = "RADIO.events.now_playing";
+
+/**
+ * The radio's own now-playing message for the bus, from a stateView and the
+ * engine state: the same fields kannaka-ui-bridge has published on
+ * radio.now_playing every 5 s (title, album, track_num, total_tracks, theme,
+ * file), sent at the seam instead, plus the timing a far reader needs to hold
+ * its text the way /player does. A reader turns on_air_started_at/server_now
+ * into an age with no clock agreement: age = server_now - on_air_started_at,
+ * plus however long the message took to reach it.
+ */
+function busNowPlaying(view, state = {}) {
+  const c = view && view.current;
+  if (!c || !c.title) return null;
+  return {
+    schema_version: 1,
+    ts: view.serverNow,
+    agent_id: "kannaka-radio",
+    title: c.title,
+    album: c.album || state.currentAlbum || null,
+    track_num: c.trackNum != null ? c.trackNum : null,
+    total_tracks: c.totalTracks != null ? c.totalTracks : null,
+    theme: c.theme || null,
+    file: c.file || null,
+    voice: Boolean(view.voice),
+    on_air_started_at: view.onAirStartedAt || null,
+    server_now: view.serverNow,
+    stream_latency_hint_sec: view.streamLatencyHintSec,
+    stream_seam_lag_sec: view.streamSeamLagSec || 0,
+  };
+}
+
+/** Same item at the same seam: no new message (broadcastState runs for many reasons). */
+function busNowPlayingKey(msg) {
+  return msg ? [msg.file, msg.title, msg.on_air_started_at].join("|") : null;
+}
+
+module.exports = { onAirView, stateView, streamLatencyHintSec, streamSeamLagMs, busNowPlaying, busNowPlayingKey, NOW_PLAYING_SUBJECT };

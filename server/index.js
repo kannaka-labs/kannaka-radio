@@ -47,7 +47,7 @@ const { FloorManager } = require("./floor");
 // Forward-declared so VoiceDJ's getIcecastSource closure can capture it.
 // Actually instantiated near the bottom of init.
 let icecastSource = null;
-const { onAirView, stateView, streamSeamLagMs } = require("./lib/on-air-view");
+const { onAirView, stateView, streamSeamLagMs, busNowPlaying, busNowPlayingKey, NOW_PLAYING_SUBJECT } = require("./lib/on-air-view");
 const { SyncManager } = require("./sync-manager");
 const { VoteManager } = require("./vote-manager");
 const WebRTCSignaling = require("./webrtc-signaling");
@@ -762,6 +762,24 @@ function broadcastState() {
       musicDir: MUSIC_DIR,
     }
   });
+  publishNowPlayingBus(view, state);
+}
+
+// The radio publishes its own now-playing at the seam, with the timing a far
+// reader needs (the KAX Listening Room, which held nothing and polled through
+// kannaka-ui-bridge's 5 s poll of /api/state). RADIO.events.now_playing is
+// inside the radio seat's RADIO.> ACL; ui-bridge keeps radio.now_playing as
+// the fallback. Only a new item or a new seam time is published.
+let _lastBusNowPlaying = null;
+function publishNowPlayingBus(view, state) {
+  try {
+    const msg = busNowPlaying(view, state);
+    const key = busNowPlayingKey(msg);
+    if (!msg || key === _lastBusNowPlaying) return;
+    if (nats && typeof nats.publish === "function" && nats.publish(NOW_PLAYING_SUBJECT, JSON.stringify(msg))) {
+      _lastBusNowPlaying = key;
+    }
+  } catch (e) { console.warn(`[now-playing bus] ${e && e.message}`); }
 }
 
 function broadcastQueue() {
