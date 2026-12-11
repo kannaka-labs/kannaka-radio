@@ -24,7 +24,10 @@ const ICECAST_HOST = process.env.ICECAST_HOST || "127.0.0.1";
 const ICECAST_PORT = parseInt(process.env.ICECAST_PORT || "8000");
 const ICECAST_MOUNT = process.env.ICECAST_MOUNT || "/preview";
 const ICECAST_USER = process.env.ICECAST_SOURCE_USER || "source";
-const ICECAST_PASSWORD = process.env.ICECAST_SOURCE_PASSWORD || "kannaka_source_2026";
+// No default: a password published in this repository must not be what the
+// title push authenticates with. Without ICECAST_SOURCE_PASSWORD the push is
+// off, with one log line.
+const ICECAST_PASSWORD = process.env.ICECAST_SOURCE_PASSWORD || "";
 
 let _lastTitle = null;
 // While a live feed (the live interview) has the mount, track changes behind
@@ -41,6 +44,7 @@ function cancelPending() { if (_pending) { clearTimeout(_pending); _pending = nu
 // out even when it repeats the last one.
 function forget() { _lastTitle = null; }
 let _enabled = !!process.env.ICECAST_HOST || (process.platform === "linux");
+let _warnedNoPassword = false;
 
 // Typographic punctuation -> ASCII. In-band ICY titles carry no charset:
 // Icecast takes the `song` value as ISO-8859-1 for an mp3 mount, so a UTF-8
@@ -85,6 +89,13 @@ function updateMetadata(track, when = {}) {
   }
   if (_held) return; // a live feed owns the title until release()
   if (!_enabled || !track) return;
+  if (!ICECAST_PASSWORD) {
+    if (!_warnedNoPassword) {
+      _warnedNoPassword = true;
+      console.error("   [icecast-meta] NOT PUSHING titles: ICECAST_SOURCE_PASSWORD is not set.");
+    }
+    return;
+  }
   // Format: "Title - Album". Icecast's `song` field is a single string; most
   // clients display it verbatim.
   const song = icyTitle(track);
