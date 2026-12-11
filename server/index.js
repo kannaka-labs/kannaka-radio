@@ -1626,8 +1626,17 @@ if (process.env.KANNAKA_ICECAST_SOURCE === "1") {
     onTrackAired: (track) => onAirDigest.trackAired(track, MUSIC_DIR),
     // The track is on /stream now: the advance broadcast went out a beat
     // before the stream picked the track up, so say it again at the seam,
-    // with the stream's own start time for the player's hold.
-    onTrackOnAir: () => broadcastState(),
+    // with the stream's own start time for the player's hold. The Icecast
+    // title goes out here too: the first item after a restart (a resumed
+    // show, or the first track) has no track change before it, so it aired
+    // untitled until the next seam (2026-12-11, title None after the #490
+    // deploy). At other seams it repeats the change's push and is deduped.
+    onTrackOnAir: (track) => {
+      broadcastState();
+      try { require("./icecast-metadata").updateMetadata(track, { delayMs: icyTitleDelayMs() }); } catch (_) {}
+    },
+    // A new source connection is an untitled mount: the next push must go out.
+    onEncoderStart: () => { try { require("./icecast-metadata").forget(); } catch (_) {} },
     onVoiceStart: (voice) => {
       broadcastState();
       try { require("./icecast-metadata").updateMetadata({ title: voice.label, album: voice.album || "Kannaka Radio" }, { delayMs: icyTitleDelayMs() }); } catch (_) {}

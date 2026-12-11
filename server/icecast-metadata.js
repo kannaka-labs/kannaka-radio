@@ -37,6 +37,9 @@ function release() { cancelPending(); _held = false; _lastTitle = null; }
 // The newest call wins: a later push, scheduled or not, replaces it.
 let _pending = null;
 function cancelPending() { if (_pending) { clearTimeout(_pending); _pending = null; } }
+// The mount lost its title (the source reconnected): the next push must go
+// out even when it repeats the last one.
+function forget() { _lastTitle = null; }
 let _enabled = !!process.env.ICECAST_HOST || (process.platform === "linux");
 
 // Typographic punctuation -> ASCII. In-band ICY titles carry no charset:
@@ -120,4 +123,4 @@ function updateMetadata(track, when = {}) {
   req.end();
 }
 
-module.exports = { updateMetadata, hold, release, icyTitle };
+module.exports = { updateMetadata, hold, release, icyTitle, forget };

@@ -184,6 +184,72 @@ console.log("\nnow-playing-realtime.test.js");
     }
   });
 
+  // ── The first item after a restart gets a title (2026-12-11: the Icecast
+  // title was None after the #490 deploy while the state said "Receipts"). ──
+
+  await test("the first item on /stream reaches onTrackOnAir with its track", async () => {
+    const got = [];
+    const engine = makeEngine([A], () => {});
+    const is = new IcecastSource({ djEngine: engine, getMusicDir: () => dir, onTrackOnAir: (t) => got.push(t && t.title) });
+    is._running = true;
+    is._ffmpeg = { stdin: {}, killed: false };
+    is._streamFileToFfmpeg = async () => { is._running = false; return {}; };
+    await is._loop();
+    assert.deepStrictEqual(got, ["Song A"]);
+  });
+
+  await test("index.js pushes the Icecast title when an item goes on air, held to the audio", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "server", "index.js"), "utf8");
+    const at = src.indexOf("onTrackOnAir: (track) => {");
+    assert.ok(at > 0, "onTrackOnAir must take the track");
+    const body = src.slice(at, src.indexOf("},", at));
+    assert.ok(/broadcastState\(\)/.test(body), "still broadcasts the state");
+    assert.ok(/updateMetadata\(track, \{ delayMs: icyTitleDelayMs\(\) \}\)/.test(body), "pushes the title of what went on air");
+    assert.ok(/onEncoderStart: \(\) => \{[^}]*\.forget\(\)/.test(src), "a new source connection forgets the last title");
+  });
+
+  await test("a (re)spawned encoder fires onEncoderStart", () => {
+    const cp = require("child_process");
+    const { EventEmitter } = require("events");
+    const realSpawn = cp.spawn;
+    const modPath = require.resolve("../server/icecast-source");
+    const cached = require.cache[modPath];
+    let fired = 0;
+    cp.spawn = () => {
+      const child = new EventEmitter();
+      child.stdin = new EventEmitter(); child.stderr = new EventEmitter(); child.killed = false;
+      return child;
+    };
+    try {
+      delete require.cache[modPath];
+      const { IcecastSource: Fresh } = require(modPath);
+      const is = new Fresh({ djEngine: makeEngine([], () => {}), getMusicDir: () => dir, onEncoderStart: () => { fired++; } });
+      is._spawnFfmpeg();
+      is._spawnFfmpeg();
+      assert.strictEqual(fired, 2);
+    } finally {
+      cp.spawn = realSpawn;
+      require.cache[modPath] = cached;
+    }
+  });
+
+  await test("forget() lets the same title go out again to a fresh mount; without it a repeat is deduped", () => {
+    const http = require("http");
+    const md = require("../server/icecast-metadata");
+    const real = http.request;
+    const pushed = [];
+    http.request = (opts) => { pushed.push(decodeURIComponent(String(opts.path).split("song=")[1] || "")); return { on() {}, end() {} }; };
+    try {
+      md.release();
+      md.updateMetadata({ title: "Receipts", album: "Show" });
+      md.updateMetadata({ title: "Receipts", album: "Show" });
+      md.forget();
+      md.updateMetadata({ title: "Receipts", album: "Show" });
+    } finally { http.request = real; md.release(); }
+    // Metadata is off on a host with no ICECAST_HOST that is not Linux: nothing is pushed there.
+    if (pushed.length) assert.deepStrictEqual(pushed, ["Receipts - Show", "Receipts - Show"]);
+  });
+
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(`\n  now-playing realtime: ${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);
