@@ -137,6 +137,12 @@ const onAirDigest = new onAirDigestMod.OnAirDigest({
 });
 onAirDigestMod.setDefault(onAirDigest);
 onAirDigest.start();
+// The keeping: what she says on air, held so the city and she can hear it
+// back (said-on-air.js). Fed by the digest's own idea of "said on air".
+const { SaidOnAir } = require("./said-on-air");
+const saidOnAir = new SaidOnAir({ dir: path.join(voiceWriteback.radioDataDir(), "said") });
+onAirDigest.setListener((line) => saidOnAir.keep(line));
+saidOnAir.start();
 
 const SPA_PATH = path.join(BASE_DIR, "workspace", "index.html");
 const VOICE_DIR = path.join(BASE_DIR, "chunks", "voice");
@@ -1025,6 +1031,13 @@ const deps = {
   adStore,
   adPayments,
   adBridge,
+  saidOnAir,
+  // The microphone in the city's Listening Room (city-mic.js). Off until
+  // KAX_MIC_SECRET is set.
+  cityMic: new (require("./city-mic").CityMic)({
+    getIcecastSource: () => icecastSource,
+    tts: (text, cb, opts) => voiceDJ.generateTTS(text, cb, opts),
+  }),
   gsa: { store: gsaStore, runner: gsaRunner, ready: () => gsaReady },
   config: {
     baseDir: BASE_DIR,
@@ -1887,6 +1900,7 @@ async function shutdown() {
   // is written after the restart. No flush here: a `kannaka remember` started
   // now cannot finish before exit, and systemd kills it with the server.
   onAirDigest.stop();
+  saidOnAir.stop();
 
   perception_.stopPerceptionLoop();
   flux.stopPeriodicPublish();

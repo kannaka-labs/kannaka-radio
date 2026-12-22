@@ -120,6 +120,9 @@ class OnAirDigest {
     this._checkEveryMs = o.checkEveryMs || CHECK_MS;
     this._wb = o.writeback || voiceWriteback;
     this._now = o.now || (() => Date.now());
+    // Told of every line said on air, before any of the rules below about
+    // what her memory takes (said-on-air.js keeps them to be heard back).
+    this._onLine = typeof o.onLine === "function" ? o.onLine : null;
     this._buf = [];
     this._keys = new Set();
     this._timer = null;
@@ -196,6 +199,7 @@ class OnAirDigest {
       const at = new Date(e.at || this._now()).toISOString();
       const speaker = e.speaker || "Kannaka (DJ)";
       const composer = e.composer || "the station's voice pipeline";
+      this._tell({ ...e, text, at, speaker, composer });
       if (e.whole) {
         const voice = /^Kannaka\b/.test(speaker) ? "" : ` in the voice of ${speaker}`;
         this._wb.rememberPublication({
@@ -233,6 +237,14 @@ class OnAirDigest {
       log(`record failed: ${err && err.message}`);
       return "empty";
     }
+  }
+
+  /** Sets who is told of every line said on air. */
+  setListener(fn) { this._onLine = typeof fn === "function" ? fn : null; }
+
+  _tell(line) {
+    if (!this._onLine) return;
+    try { this._onLine(line); } catch (err) { log(`listener failed: ${err && err.message}`); }
   }
 
   _bufferChars() {
@@ -360,17 +372,27 @@ class OnAirDigest {
   aired(voice = {}) {
     const meta = voice.meta || {};
     const speech = meta.speech || {};
-    if (speech.skip) return "skip";
     const reg = lookupSpeech(voice.path) || {};
     const text = speech.text || reg.text;
-    if (!normalize(text)) return "empty";
-    return this.record({
+    const line = {
       text,
       speaker: speech.speaker || reg.speaker || speakerFor(reg.persona),
       composer: speech.composer || reg.composer,
       whole: !!speech.whole,
       title: speech.title || meta.label,
-    });
+      audio: voice.path,
+      source: speech.source,
+      ref: speech.ref,
+    };
+    // Not for the digest: an oration is remembered by peace-oration.js, and
+    // a line she spoke herself at the city's microphone reaches her memory
+    // from the city, as something she lived. Both were still said on air.
+    if (speech.skip || speech.source === "room") {
+      if (normalize(text)) this._tell({ ...line, text: normalize(text), at: new Date(this._now()).toISOString(), speaker: line.speaker || "Kannaka (DJ)", composer: line.composer || "the station's voice pipeline" });
+      return speech.skip ? "skip" : "room";
+    }
+    if (!normalize(text)) return "empty";
+    return this.record(line);
   }
 
   /**
