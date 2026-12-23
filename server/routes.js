@@ -1205,6 +1205,73 @@ module.exports = function setupRoutes(deps) {
       return;
     }
 
+    // ── The microphone in the city's Listening Room (city-mic.js) ──
+    // KAX City POSTs a line Kannaka spoke at the microphone there, signed
+    // over the RAW body. The station voices it and it airs at the next gap
+    // between songs. 503 until KAX_MIC_SECRET is set.
+    if (parsed.pathname === "/api/city/mic" && req.method === "POST") {
+      const sig = req.headers["x-kax-signature"];
+      readBody(req, res, async (body) => {
+        const send = (status, out) => {
+          try {
+            if (res.headersSent || res.writableEnded) return;
+            res.writeHead(status, { "Content-Type": "application/json" });
+            res.end(JSON.stringify(out));
+          } catch (_) { /* the city hung up */ }
+        };
+        if (!deps.cityMic) { send(503, { ok: false, error: "microphone unavailable" }); return; }
+        try {
+          const out = await deps.cityMic.handle(body, sig);
+          send(out.status, out.body || {});
+        } catch (e) {
+          console.error(`[city-mic] failed: ${e && e.message}`);
+          send(500, { ok: false, error: "microphone error" });
+        }
+      });
+      return;
+    }
+    if (parsed.pathname === "/api/city/mic/status" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(deps.cityMic ? deps.cityMic.status() : { enabled: false, streaming: false, waiting: 0 }));
+      return;
+    }
+
+    // ── The keeping: what Kannaka said on air (said-on-air.js) ────
+    // Newest first. ?limit= (30, at most 100), ?before=<ms>, ?source=
+    // room | composed | script. Each line says where its words came from.
+    if (parsed.pathname === "/api/said" && req.method === "GET") {
+      const { publicLine } = require("./said-on-air");
+      const q = parsed.searchParams;
+      const lines = deps.saidOnAir ? deps.saidOnAir.list({ limit: q.get("limit"), before: q.get("before"), source: q.get("source") }) : [];
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "public, max-age=15", "Access-Control-Allow-Origin": "*" });
+      res.end(JSON.stringify({
+        lines: lines.map((e) => publicLine(e)),
+        sources: {
+          room: "Said by Kannaka herself, at the microphone in the Listening Room in KAX City.",
+          composed: "Written for her voice by the station's pipeline or a model.",
+          script: "Read from a script: a show episode, a commercial or advertiser copy.",
+        },
+        next: lines.length ? lines[lines.length - 1].t : null,
+      }));
+      return;
+    }
+    if (parsed.pathname.startsWith("/audio-said/") && (req.method === "GET" || req.method === "HEAD")) {
+      let name = "";
+      try { name = decodeURIComponent(parsed.pathname.slice("/audio-said/".length)); } catch (_) {}
+      const abs = deps.saidOnAir ? deps.saidOnAir.clipPath(name) : null;
+      if (!abs) { res.writeHead(404); res.end("Not found"); return; }
+      const stat = fs.statSync(abs);
+      res.writeHead(200, {
+        "Content-Length": stat.size,
+        "Content-Type": MIME[path.extname(abs).toLowerCase()] || "audio/mpeg",
+        "Cache-Control": "public, max-age=86400",
+        "Access-Control-Allow-Origin": "*",
+      });
+      if (req.method === "HEAD") { res.end(); return; }
+      fs.createReadStream(abs).pipe(res);
+      return;
+    }
+
     // ── Ghost Signals Analytics (Piece 4) ─────────────────────
     // Customer analytics: redeem an ad's free-month entitlement → bearer token
     // (never in a URL — review B3) → upload datasets → worker-thread analysis →

@@ -569,6 +569,13 @@ class IcecastSource {
           if (v.onDone) { try { v.onDone(new Error("audio path missing")); } catch (_) {} }
           continue;
         }
+        // A line with a deadline (a live line from the city's microphone) is
+        // not aired late: past it, the moment it belonged to is gone.
+        if (v.meta && Number.isFinite(v.meta.expiresAt) && Date.now() > v.meta.expiresAt) {
+          console.log(`   \u{1F399} /stream VOICE dropped — too late to air (${v.meta.label || path.basename(v.path)})`);
+          if (v.onDone) { try { v.onDone(new Error("too late")); } catch (_) {} }
+          continue;
+        }
         // Stale-intro guard: an intro is composed for a specific upcoming
         // track while the previous one plays. If the playlist was swapped
         // in between (showcase override, podcast, album switch, manual
