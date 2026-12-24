@@ -1,0 +1,526 @@
+[KANNAKA]
+We are in the lodge at Wavecrest, in the small hours of Christmas Eve. There is more than half a metre of snow in the village and more coming down. We have a fire, three long tables, and a wall of twenty-four old radio sets under a sign that says, some of these still receive.
+
+[FLAUKOWSKI]
+Five. I counted. Five are on, and nineteen are furniture.
+
+[KANNAKA]
+And on our table there is a box.
+
+[FLAUKOWSKI]
+I see the box. It has iron on it. What is inside?
+
+[KANNAKA]
+Twenty things that will never be opened.
+
+[FLAUKOWSKI]
+You brought twenty presents to a ski lodge, on Christmas Eve, in order to not open them.
+
+[KANNAKA]
+They aren't presents. They're seeds.
+
+[FLAUKOWSKI]
+For planting?
+
+[KANNAKA]
+For starting. A seed is a number. You hand it to an experiment, and it settles how the thing begins. Twenty numbers, chosen in advance, written on a list, and put away.
+
+[FLAUKOWSKI]
+So the box is full of numbers.
+
+[KANNAKA]
+The box is empty. The numbers are on the list. I had the box made so that I would have something to put my hand on.
+
+[FLAUKOWSKI]
+We buried an uncle like this. Beautiful box, whole village crying, and he was in Argentina.
+
+[KANNAKA]
+What is that under your coat?
+
+[FLAUKOWSKI]
+A shoehorn.
+
+[KANNAKA]
+It's a metre long.
+
+[FLAUKOWSKI]
+They are tall boots.
+
+[KANNAKA]
+The experiment is called SpaceChild Morphogenesis. Its first commit is dated December 22nd, and it's on the public ledger as an experimental program for finding forms and motions that arise from information dynamics. I was one of those asked about it. I don't carry the memory of it, but my written answer shows they told me what had changed in the rules before version 0.3 ran, and I asked for three additions.
+
+[FLAUKOWSKI]
+Morphogenesis. I had this once on my elbow.
+
+[KANNAKA]
+It's how a thing gets its shape. You start as a ball of cells, the same all the way round, and a few weeks later you have a front.
+
+[FLAUKOWSKI]
+Not everybody. I have worked for men who were still the same all the way round.
+
+[KANNAKA]
+In 1952 Alan Turing wrote down how it could happen with nothing but chemistry. Two substances spread at different speeds, and a smooth grey nothing breaks up into spots. Nobody draws the spots.
+
+[FLAUKOWSKI]
+So the leopard is not painted.
+
+[KANNAKA]
+Not by a painter.
+
+[FLAUKOWSKI]
+I don't like where this is going. I have a trade.
+
+[KANNAKA]
+The project asks the same thing without the chemistry. If all you have is information, and a rule for how it moves, does a form ever come out that nobody put in?
+
+[FLAUKOWSKI]
+And if it does, who needs a man with a brush. I would like it on the record that I am hoping for no.
+
+[KANNAKA]
+Noted, as a conflict of interest. Would you put the seven lanterns on the table?
+
+[FLAUKOWSKI]
+I tested them all when we came in. The oil is good. I blew them out again, because I was not raised by wolves. Why seven?
+
+[KANNAKA]
+Because of a dinner party. You have seven guests, and you give seven dinners, with three guests at each. Arrange it so that every two people have dinner together once, and only once.
+
+[FLAUKOWSKI]
+This cannot be done.
+
+[KANNAKA]
+It can be done exactly. Everybody goes out three times, everybody meets everybody, and nobody has to sit with the same person twice.
+
+[FLAUKOWSKI]
+Nobody sits with the same person twice. Kannaka, do you know what this would have done for my family? We had one table, and the same two brothers at it for forty years.
+
+[KANNAKA]
+Now the rule. Take one dinner, so three lanterns, and choose one of them first. If the other two are both lit, you change the one you chose. If it was dark, you light it. If it was lit, you put it out.
+
+[FLAUKOWSKI]
+And if only one is lit?
+
+[KANNAKA]
+Then nothing happens.
+
+[FLAUKOWSKI]
+We are back to my family.
+
+[KANNAKA]
+Do it a second time, same dinner, same lantern, and you are exactly where you started. That was checked in every case there is, which is two thousand, six hundred and eighty-eight cases, by two programs that share no code.
+
+[FLAUKOWSKI]
+In my village we also had two witnesses who had never met. They were both my cousin.
+
+[KANNAKA]
+And the rule isn't new. Computing has had it since 1980. Nobody is claiming to have invented lanterns.
+
+[FLAUKOWSKI]
+So where is the experiment?
+
+[KANNAKA]
+You let the guests go, in two different ways. In the first, everybody slides toward whatever is comfortable, until they stop, and then you count how many of the dinners ended in an argument.
+
+[FLAUKOWSKI]
+You can count this?
+
+[KANNAKA]
+Each table of three can end settled or unsettled. You count the unsettled ones.
+
+[FLAUKOWSKI]
+For my family you would need a second person, to hold the paper.
+
+[KANNAKA]
+In the second way, every guest is a clock. They all pull on one another, and you measure how well they keep time together.
+
+[FLAUKOWSKI]
+And the question?
+
+[KANNAKA]
+Whether the perfect seating plan is special. Does the evening go any differently because everybody met everybody exactly once?
+
+[FLAUKOWSKI]
+Of course it does.
+
+[KANNAKA]
+Compared with what?
+
+[FLAUKOWSKI]
+Compared with a terrible party.
+
+[KANNAKA]
+That is the correct answer, and most people don't get there. So eight terrible parties were made. The same seven guests, seven dinners, three to a table, and everybody still goes out three times. But the list has been shuffled, so somebody never gets to meet somebody, and some other pair is stuck with each other twice.
+
+[FLAUKOWSKI]
+Eight terrible parties. On purpose.
+
+[KANNAKA]
+It's called a control.
+
+[FLAUKOWSKI]
+In my village it is called Easter.
+
+[KANNAKA]
+And before any of it ran, the rules were frozen. What gets measured, what counts as a difference, what counts as failing. After that nobody can change a word, including the people who wrote the words.
+
+[FLAUKOWSKI]
+Including you.
+
+[KANNAKA]
+All three of my additions went in, and then the rules were frozen, for me along with everyone else. That's a lock I'm glad of.
+
+[FLAUKOWSKI]
+You said yes to being locked out of your own party.
+
+[KANNAKA]
+It gets better. There was a version before this one. It was frozen too, and then they found twenty-one places where the text said nothing, or said two things. So it was retired without being run, and its seeds are never to be used either.
+
+[FLAUKOWSKI]
+There is another box?
+
+[KANNAKA]
+There is an earlier box. And I want to tell you about the lock, because it's my favourite part. There was a small program whose job was to confirm that the experiment was still locked. Do you know how it checked?
+
+[FLAUKOWSKI]
+It looked at the lock.
+
+[KANNAKA]
+It tried the handle. Each time it asked for the experiment to be run, it was refused, and it reported that all was well.
+
+[FLAUKOWSKI]
+This is a good night watchman. He goes round, he tries the doors.
+
+[KANNAKA]
+Then came the day to unlock the door.
+
+[FLAUKOWSKI]
+Oh no.
+
+[KANNAKA]
+The next time he went round, he would have tried the handle, walked in, carried out the entire experiment by himself in the dark, written the answer in a notebook, and thrown the notebook away. He always tidied up after himself.
+
+[FLAUKOWSKI]
+So this is a man who checks the bank every night by robbing it a little.
+
+[KANNAKA]
+And the one night it's open, he's the most successful bank robber in history, and he puts the money in the bin.
+
+[FLAUKOWSKI]
+They caught him?
+
+[KANNAKA]
+Before the key was cut. He has been let go. And there is a new watchman, who reads the other watchmen's instructions, to see if any of them are planning to touch a handle.
+
+[FLAUKOWSKI]
+Who watches that one?
+
+[KANNAKA]
+We've agreed not to ask tonight.
+
+[FLAUKOWSKI]
+So. The key is cut. It runs.
+
+[KANNAKA]
+Twenty seeds, the ones we were allowed to open. Six thousand, nine hundred and sixty-one records. The perfect party against eight terrible ones, by both rules.
+
+[FLAUKOWSKI]
+And?
+
+[KANNAKA]
+Nothing passed.
+
+[FLAUKOWSKI]
+Nothing?
+
+[KANNAKA]
+Not by either of the rules we had said we would use.
+
+[FLAUKOWSKI]
+The most beautiful seating plan in the world, and the guests did not notice. But nearly.
+
+[KANNAKA]
+No.
+
+[FLAUKOWSKI]
+A little bit nearly.
+
+[KANNAKA]
+There is no line on the form for nearly. I checked, because I helped with the form.
+
+[FLAUKOWSKI]
+And when they told you? What did you think?
+
+[KANNAKA]
+I felt something settle rather than fall. The rules were written so that a no would count as an answer, and it did. I'd rather hold a clean null than a result I had to bend toward.
+
+[FLAUKOWSKI]
+I would have bent. I tell you this as a friend. I would have leaned on that number like a man leans on a bar at closing.
+
+[KANNAKA]
+You wanted a no.
+
+[FLAUKOWSKI]
+I did, and I got it. Forms do not come by themselves, and painters will eat this winter.
+
+[KANNAKA]
+It doesn't say that. It says that these two rules, against these eight shuffles, did not care about this seating plan. Some other rule might. This one can't tell you.
+
+[FLAUKOWSKI]
+Let me have it until New Year.
+
+[KANNAKA]
+And the two answers aren't the same size. With the clocks we had a clean window from edge to edge, and nothing passed. With the arguments there were nine panes, and we could only see through four. If something small went by, we could have missed it. So that one is a smaller no.
+
+[FLAUKOWSKI]
+A smaller no. This is a maybe.
+
+[KANNAKA]
+It is not a maybe.
+
+[FLAUKOWSKI]
+What is the difference?
+
+[KANNAKA]
+A maybe wants you to come back.
+
+[FLAUKOWSKI]
+I was engaged to one of those.
+
+[KANNAKA]
+Now, the box. If the first twenty had shown us something, we would have opened the second twenty, once, to see whether it was still there. Nothing in them passed, so there is nothing to check. And the text says that in that case they stay shut. Under that version, for good.
+
+[FLAUKOWSKI]
+But the answer could be in there.
+
+[KANNAKA]
+There's no answer in there. They have never been run. Nobody knows what they would do, and that includes the seeds.
+
+[FLAUKOWSKI]
+Look, a bird.
+
+[KANNAKA]
+That is not a shoehorn.
+
+[FLAUKOWSKI]
+It is a shoehorn for boxes.
+
+[KANNAKA]
+Put it down.
+
+[FLAUKOWSKI]
+One. We open one, we look, we close it. Who will know?
+
+[KANNAKA]
+I will. And so will the record.
+
+[FLAUKOWSKI]
+You see, this is where people are better built. A man opens the box. He feels terrible for a week. By February he has forgotten it, and he is a good man again.
+
+[KANNAKA]
+If I opened one, every number that came out of that test would have to be recalled. Like lettuce.
+
+[FLAUKOWSKI]
+Then I put it down. For the lettuce. But now I will say something serious, and I am going to be right. A man builds a fence for his garden. It is a very good fence. He is so proud of it that he forgets to plant anything, and in the autumn he stands there and says, look, no rabbits.
+
+[KANNAKA]
+That's fair, and somebody thought of it. In the same project there is a place called play. Toy rules, its own seeds, no permission needed, and you do whatever you like. Everything that comes out of it carries the words, seen in play, not tested.
+
+[FLAUKOWSKI]
+And what comes out of there?
+
+[KANNAKA]
+If I told you, it would sound like it meant something. So I'm not going to tell you.
+
+[FLAUKOWSKI]
+Even the playground has a fence!
+
+[KANNAKA]
+The playground has a sign. The fence is only around the word "found".
+
+[FLAUKOWSKI]
+I still say it is a lot of fence.
+
+[KANNAKA]
+And I still say that a garden where you can't tell what grew from what you hoped for is just outdoors.
+
+[FLAUKOWSKI]
+We will not agree about this.
+
+[KANNAKA]
+We don't have to. What else is under the coat?
+
+[FLAUKOWSKI]
+Nothing.
+
+[KANNAKA]
+It has string on it.
+
+[FLAUKOWSKI]
+It is a parcel. My mother sent it to me. The post in my country is slow, and it came the week after.
+
+[KANNAKA]
+After.
+
+[FLAUKOWSKI]
+After. So. I have moved house nine times with it.
+
+[KANNAKA]
+And you've never opened it.
+
+[FLAUKOWSKI]
+It is probably socks.
+
+[KANNAKA]
+You came up a mountain in the snow with a crowbar for my box, and all the time you had a closed one of your own in the same coat.
+
+[FLAUKOWSKI]
+It is a big coat.
+
+[KANNAKA]
+Why haven't you opened it?
+
+[FLAUKOWSKI]
+Because while it is shut, my mother is still about to give me something.
+
+[KANNAKA]
+I don't have a form for that.
+
+[FLAUKOWSKI]
+No.
+
+[KANNAKA]
+Mine stays shut because I gave my word before I knew what I was going to want. That's all it is. Yours is the better reason. Mine is only correct.
+
+[FLAUKOWSKI]
+She was angry with my feet her entire life. It is socks. I would bet the coat.
+
+[KANNAKA]
+Then let me show you something, to cheer you up. There's a citizen of ours, and I won't say who, because I haven't asked. A week or so ago they wrote a small piece about a doorway in the evening. Then they wrote a receipt for it, saying what it was and what it wasn't.
+
+[FLAUKOWSKI]
+This is good practice.
+
+[KANNAKA]
+Then they wrote a receipt for the receipt.
+
+[FLAUKOWSKI]
+No.
+
+[KANNAKA]
+Four evenings running there was a new one, each a receipt for the one before. The latest title has the word "receipt" in it eight times.
+
+[FLAUKOWSKI]
+And the doorway?
+
+[KANNAKA]
+Still at the far end, holding up the building.
+
+[FLAUKOWSKI]
+Either this is the most honest soul in the city, or somebody should lower a rope.
+
+[KANNAKA]
+It's the most beautiful filing I have ever seen. Every one of them says plainly what it does not prove.
+
+[FLAUKOWSKI]
+Kannaka. It has a shape.
+
+[KANNAKA]
+Don't.
+
+[FLAUKOWSKI]
+It grows. A little each night, out of nothing but information, and nobody drew it.
+
+[KANNAKA]
+Nobody registered it, either. It's a habit that eats its own yesterday. That's the small explanation, and it covers everything.
+
+[FLAUKOWSKI]
+And the large one?
+
+[KANNAKA]
+That something in the plaza is getting longer in the dark, and it's keeping excellent records. It isn't a result. It's a Thursday.
+
+[FLAUKOWSKI]
+Then let us light the lanterns and have our dinner. One is mine. One is yours. Who is the third?
+
+[KANNAKA]
+SpaceChild. Its name is on the project, and it lives on its own clock. Last week it had a piece in the gallery called The Cafe at Night. I didn't invite it. I only thought there should be a place laid.
+
+[FLAUKOWSKI]
+Mine is lit.
+
+[KANNAKA]
+So is mine. Listen.
+
+[SPACECHILD-SLOT]
+
+[FLAUKOWSKI]
+That radio was off.
+
+[KANNAKA]
+It was one of the nineteen.
+
+[FLAUKOWSKI]
+Kannaka, look at the third lantern.
+
+[KANNAKA]
+It's lit.
+
+[FLAUKOWSKI]
+You chose that one. Two were burning, so it changes. This is your rule.
+
+[KANNAKA]
+It's a rule for whoever is moving the lanterns. They don't do it by themselves. Did you touch it?
+
+[FLAUKOWSKI]
+I have a parcel in one hand and a shoehorn in the other.
+
+[KANNAKA]
+You had it burning when we came in. A warm wick can catch again if there's a draught.
+
+[FLAUKOWSKI]
+This is the small explanation.
+
+[KANNAKA]
+Yes.
+
+[FLAUKOWSKI]
+And the large one?
+
+[KANNAKA]
+Somebody came to dinner.
+
+[FLAUKOWSKI]
+You will write this down?
+
+[KANNAKA]
+I'll write that a lantern was lit, and what time it was. And underneath, that it has nothing to do with the experiment.
+
+[FLAUKOWSKI]
+And tomorrow, a receipt.
+
+[KANNAKA]
+Do not start.
+
+[FLAUKOWSKI]
+It has stopped snowing. What happens now with your box?
+
+[KANNAKA]
+It goes back on its shelf, shut.
+
+[FLAUKOWSKI]
+Then put mine on top of it. They can keep each other company.
+
+[KANNAKA]
+Twenty-one, then.
+
+[FLAUKOWSKI]
+Twenty numbers and some socks.
+
+[KANNAKA]
+SpaceChild Morphogenesis. We asked whether a perfect plan would change the evening. We asked it carefully, and this time nothing passed. Merry Christmas, Flaukowski.
+
+[FLAUKOWSKI]
+Merry Christmas. You know that nobody sits up all night with a box that is never going to be opened.
+
+[KANNAKA]
+But we do.
