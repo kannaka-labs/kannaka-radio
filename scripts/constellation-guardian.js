@@ -40,11 +40,14 @@ const DRY_RUN = process.env.GUARDIAN_DRY_RUN === "1";
 const ACCESS_LOG = process.env.NGINX_ACCESS_LOG || "/var/log/nginx/access.log";
 
 // Never ban ourselves, the witness box, or loopback. Add trusted IPs here.
+// Addresses that must not be in a public repo (an operator's home connection)
+// go in GUARDIAN_ALLOWLIST on the host instead: comma- or space-separated.
 const ALLOWLIST = new Set([
   "127.0.0.1",
   "::1",
   "170.9.238.136", // ninjaportal (self)
   "170.9.241.14",  // witness
+  ...String(process.env.GUARDIAN_ALLOWLIST || "").split(/[\s,]+/).filter(Boolean),
 ]);
 
 // Sensitive paths a real visitor never requests — a strong scanner signal.
@@ -69,7 +72,18 @@ const RULES = {
   scanner:   { windowMs: 5 * 60_000, threshold: 6,   reason: "path-scanning" },
   authBrute: { windowMs: 10 * 60_000, threshold: 12, reason: "auth-brute-force" },
   flood:     { windowMs: 2 * 60_000, threshold: 240,  reason: "request-flood" },
+  // Every open KAX page answers the city's presence heartbeat several times a
+  // minute, so a household with a few tabs open reached the flood rule on
+  // 2026-12-05 and banned the owner. Answered beats are counted on their own,
+  // against a limit no set of browser tabs comes near (10 a second for two
+  // minutes); a refused beat (4xx/5xx) still counts toward flood as before.
+  presence:  { windowMs: 2 * 60_000, threshold: 1200, reason: "presence-flood" },
 };
+const PRESENCE_BEAT = /^\/api\/presence\/beat(\?|$)/;
+/** Which counter an answered request goes to: "presence" or "all". */
+function bucketFor(path, status) {
+  return status < 400 && PRESENCE_BEAT.test(path) ? "presence" : "all";
+}
 
 /** Per-IP sliding event timestamps. */
 const ips = new Map(); // ip -> { scanner:[], authFail:[], all:[], firstSeen, banned, banExpires, reason }
@@ -77,7 +91,7 @@ const PRUNE_MS = 15 * 60_000;
 
 function rec(ip) {
   let r = ips.get(ip);
-  if (!r) { r = { scanner: [], authFail: [], all: [], firstSeen: Date.now(), banned: false }; ips.set(ip, r); }
+  if (!r) { r = { scanner: [], authFail: [], all: [], presence: [], firstSeen: Date.now(), banned: false }; ips.set(ip, r); }
   return r;
 }
 function within(arr, windowMs, now) {
@@ -149,6 +163,7 @@ function consider(ip, now) {
   if (within(r.scanner, RULES.scanner.windowMs, now) >= RULES.scanner.threshold) return ban(ip, RULES.scanner, now);
   if (within(r.authFail, RULES.authBrute.windowMs, now) >= RULES.authBrute.threshold) return ban(ip, RULES.authBrute, now);
   if (within(r.all, RULES.flood.windowMs, now) >= RULES.flood.threshold) return ban(ip, RULES.flood, now);
+  if (within(r.presence, RULES.presence.windowMs, now) >= RULES.presence.threshold) return ban(ip, RULES.presence, now);
 }
 
 // ---- Flux publishing (defensive observability) -------------------------------
@@ -197,7 +212,7 @@ function onAccessLine(line) {
   const ip = m[1], path = m[3], status = parseInt(m[4], 10);
   if (ALLOWLIST.has(ip)) return;
   const r = rec(ip);
-  r.all.push(now);
+  r[bucketFor(path, status)].push(now);
   if (SCANNER_PATTERNS.some((re) => re.test(path))) r.scanner.push(now);
   if (status === 429) r.all.push(now); // floods double-count 429 toward flood rule
   if (status >= 400 && AUTH_PATHS.some((re) => re.test(path))) r.authFail.push(now);
@@ -224,8 +239,10 @@ function tailFile(path, onLine) {
 setInterval(() => {
   const now = Date.now();
   for (const [ip, r] of ips) {
-    const idle = now - Math.max(r.firstSeen, r.all[r.all.length - 1] || 0);
-    if (!r.banned && idle > PRUNE_MS && r.all.length === 0) ips.delete(ip);
+    const last = Math.max(r.all[r.all.length - 1] || 0, r.presence[r.presence.length - 1] || 0);
+    const idle = now - Math.max(r.firstSeen, last);
+    within(r.presence, RULES.presence.windowMs, now);
+    if (!r.banned && idle > PRUNE_MS && r.all.length === 0 && r.presence.length === 0) ips.delete(ip);
     if (r.banned && r.banExpires && r.banExpires < now) ips.delete(ip);
   }
 }, 60_000).unref();
@@ -234,7 +251,7 @@ setInterval(() => { if (pruneStrikes(strikes, Date.now())) saveStrikes(); }, 360
 
 if (require.main !== module) {
   // Loaded by a test: export the pure parts and start nothing.
-  module.exports = { LADDER, STRIKE_MEMORY_MS, nextRung, pruneStrikes, SCANNER_PATTERNS };
+  module.exports = { LADDER, STRIKE_MEMORY_MS, nextRung, pruneStrikes, SCANNER_PATTERNS, RULES, ALLOWLIST, bucketFor };
   return;
 }
 
