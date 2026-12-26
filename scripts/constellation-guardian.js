@@ -78,11 +78,22 @@ const RULES = {
   // against a limit no set of browser tabs comes near (10 a second for two
   // minutes); a refused beat (4xx/5xx) still counts toward flood as before.
   presence:  { windowMs: 2 * 60_000, threshold: 1200, reason: "presence-flood" },
+  // One visit to the city is a page of files: scripts, models, textures, sounds.
+  // On 2026-12-26 a single signed-out visitor made 124 requests in a minute,
+  // nearly half of them files, and with the lab's own residents on the same
+  // address the flood rule banned that address for a day (her voice went
+  // silent). A file that was served (GET, answered below 400) is counted on
+  // its own, against a limit a browser does not come near (20 a second for two
+  // minutes); a file that was refused or not found still counts toward flood.
+  files:     { windowMs: 2 * 60_000, threshold: 2400, reason: "file-flood" },
 };
 const PRESENCE_BEAT = /^\/api\/presence\/beat(\?|$)/;
-/** Which counter an answered request goes to: "presence" or "all". */
-function bucketFor(path, status) {
-  return status < 400 && PRESENCE_BEAT.test(path) ? "presence" : "all";
+const SERVED_FILE = /^\/(?!api\/)[^?]*\.(?:js|mjs|css|map|json|wasm|glb|gltf|bin|ktx2|png|jpe?g|webp|avif|gif|svg|ico|woff2?|ttf|mp3|ogg|wav|m4a|mp4|webm|hdr|exr|task|tflite|br|gz)(\?|$)/i;
+/** Which counter an answered request goes to: "presence", "files" or "all". Without a method, a file is not assumed. */
+function bucketFor(path, status, method) {
+  if (status < 400 && PRESENCE_BEAT.test(path)) return "presence";
+  if (status < 400 && method === "GET" && SERVED_FILE.test(path)) return "files";
+  return "all";
 }
 
 /** Per-IP sliding event timestamps. */
@@ -91,7 +102,7 @@ const PRUNE_MS = 15 * 60_000;
 
 function rec(ip) {
   let r = ips.get(ip);
-  if (!r) { r = { scanner: [], authFail: [], all: [], presence: [], firstSeen: Date.now(), banned: false }; ips.set(ip, r); }
+  if (!r) { r = { scanner: [], authFail: [], all: [], presence: [], files: [], firstSeen: Date.now(), banned: false }; ips.set(ip, r); }
   return r;
 }
 function within(arr, windowMs, now) {
@@ -164,6 +175,7 @@ function consider(ip, now) {
   if (within(r.authFail, RULES.authBrute.windowMs, now) >= RULES.authBrute.threshold) return ban(ip, RULES.authBrute, now);
   if (within(r.all, RULES.flood.windowMs, now) >= RULES.flood.threshold) return ban(ip, RULES.flood, now);
   if (within(r.presence, RULES.presence.windowMs, now) >= RULES.presence.threshold) return ban(ip, RULES.presence, now);
+  if (within(r.files, RULES.files.windowMs, now) >= RULES.files.threshold) return ban(ip, RULES.files, now);
 }
 
 // ---- Flux publishing (defensive observability) -------------------------------
@@ -209,10 +221,10 @@ function onAccessLine(line) {
   const m = CLF.exec(line);
   if (!m) return;
   const now = Date.now();
-  const ip = m[1], path = m[3], status = parseInt(m[4], 10);
+  const ip = m[1], method = m[2], path = m[3], status = parseInt(m[4], 10);
   if (ALLOWLIST.has(ip)) return;
   const r = rec(ip);
-  r[bucketFor(path, status)].push(now);
+  r[bucketFor(path, status, method)].push(now);
   if (SCANNER_PATTERNS.some((re) => re.test(path))) r.scanner.push(now);
   if (status === 429) r.all.push(now); // floods double-count 429 toward flood rule
   if (status >= 400 && AUTH_PATHS.some((re) => re.test(path))) r.authFail.push(now);
@@ -239,10 +251,11 @@ function tailFile(path, onLine) {
 setInterval(() => {
   const now = Date.now();
   for (const [ip, r] of ips) {
-    const last = Math.max(r.all[r.all.length - 1] || 0, r.presence[r.presence.length - 1] || 0);
+    const last = Math.max(r.all[r.all.length - 1] || 0, r.presence[r.presence.length - 1] || 0, r.files[r.files.length - 1] || 0);
     const idle = now - Math.max(r.firstSeen, last);
     within(r.presence, RULES.presence.windowMs, now);
-    if (!r.banned && idle > PRUNE_MS && r.all.length === 0 && r.presence.length === 0) ips.delete(ip);
+    within(r.files, RULES.files.windowMs, now);
+    if (!r.banned && idle > PRUNE_MS && r.all.length === 0 && r.presence.length === 0 && r.files.length === 0) ips.delete(ip);
     if (r.banned && r.banExpires && r.banExpires < now) ips.delete(ip);
   }
 }, 60_000).unref();
