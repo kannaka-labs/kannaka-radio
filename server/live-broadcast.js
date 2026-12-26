@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
+const { HEAR_TIMEOUT_MS, hearFailure } = require("./lib/hear");
 
 class LiveBroadcast {
   /**
@@ -177,7 +178,8 @@ class LiveBroadcast {
       });
 
       // Process through kannaka-ear for live perception
-      execFile(this._kannakabin, ["hear", wavPath], { timeout: 30000 }, (hearErr, stdout) => {
+      execFile(this._kannakabin, ["hear", wavPath], { timeout: HEAR_TIMEOUT_MS }, (hearErr, stdout) => {
+        if (hearErr) console.warn(hearFailure(hearErr, "live chunk"));
         if (!hearErr && stdout) {
           console.log(`   \uD83D\uDC41 Live perception generated`);
           this._broadcast({

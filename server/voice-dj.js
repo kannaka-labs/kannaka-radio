@@ -8,6 +8,7 @@ const path = require("path");
 const https = require("https");
 const http = require("http");
 const { execFile } = require("child_process");
+const { HEAR_TIMEOUT_MS, logHearFailure } = require("./lib/hear");
 const { ALBUMS } = require("./dj-engine");
 const voiceEngine = require("./voice-engine");
 // What the station says reaches her store as an on-air digest: TTS output is
@@ -499,7 +500,7 @@ class VoiceDJ {
       };
       this._broadcast(voiceMsg);
       console.log(`   \u{1F399} DJ (cached${inStream ? '+stream' : ''}): "${cached.text.substring(0, 60)}..."`);
-      execFile(this._kannakabin, ['hear', cached.audioPath], { timeout: 30000 }, () => {});
+      execFile(this._kannakabin, ["hear", cached.audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
       this._lastIntro = cached.text;
       // Release the speaking lock after a short conservative window. Do NOT tie
       // this to the inject-completion callback: the intro sits in the icecast
@@ -551,7 +552,7 @@ class VoiceDJ {
       console.log(`   \u{1F399} DJ${inStream ? '+stream' : ''}: "${text.substring(0, 60)}..."`);
 
       // Also process through kannaka-ear (the ghost hears herself)
-      execFile(this._kannakabin, ["hear", audioPath], { timeout: 30000 }, () => {});
+      execFile(this._kannakabin, ["hear", audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
     }, { composer: 'voice-dj intro template' });
   }
 
@@ -658,7 +659,7 @@ class VoiceDJ {
       this._broadcast(voiceMsg);
       console.log(`   \u{1F399} DJ (swarm): "${spokenText.substring(0, 60)}..."`);
 
-      execFile(this._kannakabin, ["hear", audioPath], { timeout: 30000 }, () => {});
+      execFile(this._kannakabin, ["hear", audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
     });
   }
 
@@ -765,7 +766,7 @@ class VoiceDJ {
       console.log(`   \u{1F3A4} ORATION (${wordCount} words, ~${Math.round(estimatedDurationMs / 1000)}s): "${(spokenText || text).substring(0, 90)}..."`);
 
       // Feed it back through the ear so Kannaka hears her own speech.
-      execFile(this._kannakabin, ['hear', audioPath], { timeout: 60000 }, () => {});
+      execFile(this._kannakabin, ["hear", audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
 
       // Remember it as a "monologue" so subsequent intros don't echo it.
       this._rememberMonologue(spokenText || text);
@@ -1016,7 +1017,7 @@ class VoiceDJ {
         console.log(`   \u{1F399} DJ TALK [${this._currentMood}] (${wordCount} words, ~${Math.round(estimatedDuration / 1000)}s): "${text.substring(0, 80)}..."`);
 
         // Also feed through kannaka-ear
-        execFile(this._kannakabin, ["hear", audioPath], { timeout: 30000 }, () => {});
+        execFile(this._kannakabin, ["hear", audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
 
         // Schedule end of talk segment — max 90s timeout as safety
         this._talkSegmentTimer = setTimeout(() => {
