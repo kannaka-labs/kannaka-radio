@@ -18,5 +18,18 @@ assert.equal(g.bucketFor("/api/presence/beat",429),"all","a refused beat still c
 assert.equal(g.bucketFor("/api/presence/beats",200),"all");
 assert.equal(g.bucketFor("/api/city/look",200),"all");
 assert.ok(g.RULES.presence.threshold>=5*g.RULES.flood.threshold);
+// 2026-12-26: a file that was served counts on its own; one visit to the city is a page of files.
+assert.equal(g.bucketFor("/assets/index-Ab3_x9Qz.js",200,"GET"),"files");
+assert.equal(g.bucketFor("/agents/kannaka-wardrobe.glb?v=3",304,"GET"),"files");
+assert.equal(g.bucketFor("/vision/hand_landmarker.task",206,"GET"),"files");
+assert.equal(g.bucketFor("/assets/index.js",404,"GET"),"all","a file that is not there still counts toward flood");
+assert.equal(g.bucketFor("/assets/index.js",200,"POST"),"all","only a GET is a served file");
+assert.equal(g.bucketFor("/assets/index.js",200),"all","without a method a file is not assumed");
+assert.equal(g.bucketFor("/api/city/voice/12.mp3",200,"GET"),"all","nothing under /api is a file");
+assert.equal(g.bucketFor("/api/city/look",200,"GET"),"all");
+assert.equal(g.bucketFor("/.env",200,"GET"),"all");
+assert.equal(g.bucketFor("/wp-login.php",200,"GET"),"all");
+assert.equal(g.bucketFor("/index.html?x=a.js",200,"GET"),"all","a query that names a file is not a file");
+assert.ok(g.RULES.files.threshold>=5*g.RULES.flood.threshold);
 assert.ok(!g.ALLOWLIST.has(""),"an empty GUARDIAN_ALLOWLIST adds nothing");
 console.log("guardian tests ok");
