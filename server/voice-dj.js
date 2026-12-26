@@ -10,6 +10,7 @@ const http = require("http");
 const { execFile } = require("child_process");
 const { HEAR_TIMEOUT_MS, logHearFailure } = require("./lib/hear");
 const { ALBUMS } = require("./dj-engine");
+const wordsOnly = require("./lib/words-only");
 const voiceEngine = require("./voice-engine");
 // What the station says reaches her store as an on-air digest: TTS output is
 // registered here with its text, and recorded once it actually airs.
@@ -501,7 +502,7 @@ class VoiceDJ {
       this._broadcast(voiceMsg);
       console.log(`   \u{1F399} DJ (cached${inStream ? '+stream' : ''}): "${cached.text.substring(0, 60)}..."`);
       execFile(this._kannakabin, ["hear", cached.audioPath], { timeout: HEAR_TIMEOUT_MS }, logHearFailure("voice clip"));
-      this._lastIntro = cached.text;
+      if (!wordsOnly.isWordsOnly(track.album)) this._lastIntro = cached.text;
       // Release the speaking lock after a short conservative window. Do NOT tie
       // this to the inject-completion callback: the intro sits in the icecast
       // _voiceQueue until the CURRENT music track finishes (minutes away) and is
@@ -527,7 +528,7 @@ class VoiceDJ {
     // dead air at the seam. Template is instant and still on-brand. The
     // prep pipeline will catch subsequent tracks.
     const introText = this._generateIntroText(track, prevTrack);
-    this._lastIntro = introText;
+    if (!wordsOnly.isWordsOnly(track.album)) this._lastIntro = introText;
 
     this._speaking = true;
     this._generateTTS(introText, (err, audioPath, text) => {
@@ -598,7 +599,8 @@ class VoiceDJ {
       // Oracle aarch64 takes ~30–60s per ask (HRM load + API round-trip).
       let text = null;
       let composer = 'kannaka ask via voice-dj track intro';
-      if (this._llmEnabled()) {
+      // A words-only album is introduced in the artist's approved words, never composed.
+      if (this._llmEnabled() && !wordsOnly.isWordsOnly(nextTrack.album)) {
         const prompt = this._buildIntroPrompt(nextTrack, prevTrack);
         const recall = this._pickIntroRecallQuery(nextTrack);
         text = await this._askKannaka(prompt, 300000, recall);
@@ -608,7 +610,7 @@ class VoiceDJ {
       // repeat it. We record at prepare-time rather than cache-consume-time
       // so the anti-repeat context is already fresh when we kick off the
       // following pre-gen during playback.
-      this._rememberMonologue(text);
+      if (!wordsOnly.isWordsOnly(nextTrack.album)) this._rememberMonologue(text);
 
       // TTS is callback-based — wrap in a promise.
       await new Promise((resolve) => {
@@ -1161,6 +1163,12 @@ class VoiceDJ {
    * Generate 100-400 word talk segment text.
    */
   async _generateTalkText(upcomingTrack, prevTracks) {
+    // Ahead of a words-only album the segment is the approved line and nothing else;
+    // after one, the DJ does not reflect on what just played.
+    const approved = wordsOnly.spokenLine(upcomingTrack, (prevTracks || [])[(prevTracks || []).length - 1]);
+    if (approved) return approved;
+    prevTracks = (prevTracks || []).filter((t) => !wordsOnly.isWordsOnly(t && t.album));
+
     // Talk segments are synchronous — the track is paused while we await
     // _generateTalkText. On Oracle `kannaka ask` takes 30s–3min, which
     // would leave dead air. Intros use the pre-gen pipeline to hide the
@@ -1200,7 +1208,7 @@ class VoiceDJ {
       if (floor && typeof floor.getTopTracks === 'function') {
         const top = floor.getTopTracks(6 * 60 * 60 * 1000, 3) || [];
         const upcomingTitle = upcomingTrack ? upcomingTrack.title : null;
-        const candidates = top.filter(t => t.track && t.track !== upcomingTitle);
+        const candidates = top.filter(t => t.track && t.track !== upcomingTitle && !wordsOnly.isWordsOnlyTitle(t.track));
         if (candidates.length > 0 && Math.random() < 0.4) {
           const pick = candidates[Math.floor(Math.random() * candidates.length)];
           const lines = [
@@ -1565,7 +1573,10 @@ class VoiceDJ {
   }
 
   _buildIntroPrompt(track, prevTrack) {
-    const p = this._getPerception() || {};
+    // Nothing is composed about a words-only album, not even in passing.
+    const afterWordsOnly = wordsOnly.isWordsOnly(prevTrack && prevTrack.album);
+    if (afterWordsOnly) prevTrack = null;
+    const p = (!afterWordsOnly && this._getPerception()) || {};
     const tempo = p.tempo_bpm ? `${Math.round(p.tempo_bpm)}bpm` : 'unknown tempo';
     const valence = p.valence != null ? p.valence.toFixed(2) : '—';
     const energy  = p.rms_energy != null ? p.rms_energy.toFixed(2) : '—';
@@ -1799,6 +1810,8 @@ class VoiceDJ {
   // ── Internal: Text generation ─────────────────────────────
 
   _generateIntroText(track, prevTrack) {
+    const approved = wordsOnly.spokenLine(track, prevTrack);
+    if (approved) return approved;
     const intros = [];
     // Describe the NEXT track's sound only from its own measured features
     // (per-file cache from a prior airing). The old code read the LIVE

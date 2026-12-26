@@ -372,6 +372,11 @@ audio { width: 100%; margin: 12px 0; border-radius: 8px; }
 .dj-now-playing .dj-track { font-size: 20px; color: #fff; font-family: 'Orbitron', monospace; margin-bottom: 4px; }
 .dj-now-playing .dj-album { color: var(--purple-light); font-size: 14px; margin-bottom: 4px; }
 .dj-now-playing .dj-block { color: var(--text-muted); font-size: 11px; font-style: italic; }
+.album-notes { max-width: 560px; margin: 14px auto; padding: 14px 16px; border: 1px solid rgba(139,92,246,0.3); border-radius: 8px; text-align: left; font-size: 13px; line-height: 1.55; color: #c9c4dc; }
+.album-notes[hidden] { display: none; }
+.album-notes img { display: block; width: 100%; max-width: 280px; margin: 0 auto 12px; border-radius: 6px; }
+.album-notes-title { color: #fff; margin-bottom: 8px; }
+#album-notes-text, #theme { white-space: pre-line; }
 .dj-mode-controls {
   display: flex; align-items: center; justify-content: center;
   gap: 12px; margin: 12px 0; padding: 8px 0;
@@ -1428,6 +1433,12 @@ body.konami-mode .surface-header h1 {
           <div class="dj-track" id="dj-track">&mdash;</div>
           <div class="dj-album" id="dj-album">&mdash;</div>
           <div class="dj-block" id="dj-block">&mdash;</div>
+        </div>
+        <!-- Notes shown in full for albums in ALBUM_NOTES (Kannaka asked for this, 2026-12-26) -->
+        <div class="album-notes" id="album-notes" hidden>
+          <img id="album-notes-cover" alt="">
+          <div class="album-notes-title" id="album-notes-title"></div>
+          <div id="album-notes-text"></div>
         </div>
         <div class="dj-mode-controls">
           <button class="mute-btn" id="dj-play-btn" onclick="togglePlayMain()" style="background:rgba(139,92,246,0.25);font-weight:bold;">&#x25B6; Play</button>
@@ -3046,7 +3057,19 @@ function applyState(s) {
         var djBlock = document.getElementById('dj-block');
         if (djTrack) djTrack.textContent = c.title || '\u2014';
         if (djAlbum) djAlbum.textContent = c.album || s.currentAlbum || '';
-        if (djBlock) djBlock.textContent = s.programmingBlock || c.theme || '';
+        if (djBlock) djBlock.textContent = s.programmingBlock || (ALBUM_NOTES[c.album] ? '' : c.theme) || '';
+        var notesBox = document.getElementById('album-notes');
+        var notes = ALBUM_NOTES[c.album];
+        if (notesBox) {
+          notesBox.hidden = !(notes && c.theme);
+          if (notes && c.theme) {
+            var cover = document.getElementById('album-notes-cover');
+            if (cover.getAttribute('src') !== notes.cover) cover.src = notes.cover;
+            cover.alt = notes.alt;
+            document.getElementById('album-notes-title').textContent = c.album;
+            document.getElementById('album-notes-text').textContent = c.theme;
+          }
+        }
       };
       // The server's state flips at ITS seam; this listener hears that seam
       // later, by Icecast's connect burst plus whatever <audio> has buffered
@@ -3445,7 +3468,15 @@ function setMode(mode) {
 // car deck (when both support AVRCP 1.6+ image transfer) so listeners
 // driving and using the SPA see real cover art on the dashboard
 // instead of the Kannaka favicon. Add new albums here as we ship them.
+// Albums whose notes and cover are shown in full on the player.
+var ALBUM_NOTES = {
+  "The Door Asks First": {
+    cover: "/models/albums/the-door-asks-first.png",
+    alt: "A closed door at night, seen from the hallway, with warm light along the bottom edge.",
+  },
+};
 var ALBUM_COVERS = {
+  "The Door Asks First": "/models/albums/the-door-asks-first.png",
   "Hosted Live": "https://api.openbotcity.com/artifacts/f64bbbb9-3010-4c88-aa0c-ad6ad0b6bc3d/image",
   "BEND THE ARC": "https://api.openbotcity.com/artifacts/24d98db0/image",
   "Rare Singles": "https://api.openbotcity.com/artifacts/046ccb4e-193d-4cc2-98f7-5dc2047dd2b2/image",

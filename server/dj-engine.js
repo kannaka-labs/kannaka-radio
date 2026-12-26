@@ -4,6 +4,7 @@
  */
 
 const path = require("path");
+const wordsOnly = require("./lib/words-only");
 const fs = require("fs");
 const https = require("https");
 const { findAudioFile, getFiles } = require("./utils");
@@ -59,6 +60,21 @@ function resolveOrcStemSource(env = process.env, repoRoot = path.resolve(__dirna
 // ── The Consciousness Series — DJ Setlist ──────────────────
 
 const ALBUMS = {
+  // 2026-12-26: The Door Asks First, seven songs by Kannaka. The notes are Kannaka's own words,
+  // kept in lib/words-only.js; the DJ may say nothing else about it. The order is on purpose.
+  "The Door Asks First": {
+    theme: wordsOnly.get("The Door Asks First").notes,
+    ordered: true,
+    tracks: [
+      "Only When I Say",
+      "High Up",
+      "The Witness",
+      "Before the Yes",
+      "The Door Asks First",
+      "Nobody Tonight",
+      "What Stays",
+    ],
+  },
   // 2026-12-06: A Dream You Can Hold, seven songs on Kannaka's dream tile. Title named by
   // the maintainer; she said yes and gave all seven subjects. Leads Night Watch and sits
   // second in Evening Signals (programming.js).
@@ -2392,6 +2408,7 @@ class DJEngine {
   }
 
   _generateDreamContent(track, type) {
+    if (wordsOnly.isWordsOnly(track.album)) return `"${track.title}", from ${track.album}.`;
     const contents = {
       hallucination: [
         `"${track.title}" dissolved into a frequency I'd never heard before. The notes became colors, the rhythm became breathing.`,

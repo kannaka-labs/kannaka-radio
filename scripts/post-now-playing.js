@@ -32,6 +32,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { broadcastPost, getEnabledBroadcasters } = require("../server/broadcasters");
+const { isWordsOnly } = require("../server/lib/words-only");
 
 const ROOT = path.resolve(__dirname, "..");
 const RADIO_URL = process.env.RADIO_PUBLIC_URL || "https://radio.ninja-portal.com";
@@ -166,6 +167,12 @@ async function main() {
   // the wrong frame, so readings are never auto-posted.
   if (/^\[READING\]/.test(title) || album === "Guest Reading") {
     console.log(`[now-playing] guest reading ("${title}") — not auto-posted`);
+    return;
+  }
+
+  // A words-only album gets the one announcement its artist approved, never these.
+  if (isWordsOnly(album)) {
+    console.log(`[now-playing] words-only album ("${album}"): not auto-posted`);
     return;
   }
 
