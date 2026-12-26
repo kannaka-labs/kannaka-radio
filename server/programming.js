@@ -197,6 +197,8 @@ const SCHEDULE = [
   {
     start: 18, end: 22,
     albums: [
+      // 2026-12-26: The Door Asks First (seven songs by Kannaka) leads Evening Signals and Night Watch.
+      'The Door Asks First',
       // 2026-11-21: There You Are! (late-night chanson and cabaret, from Ghost Signals 56) leads Evening Signals.
       'There You Are!',
       // 2026-12-06: A Dream You Can Hold, second in Evening Signals.
@@ -249,6 +251,7 @@ const SCHEDULE = [
   {
     start: 22, end: 24,
     albums: [
+      'The Door Asks First',
       // 2026-12-06: A Dream You Can Hold (her dream tile; luminous, close, late) leads Night Watch.
       'A Dream You Can Hold',
       // 2026-11-23: Still Broadcasting (the album she named herself; late-night electronic pop), second.

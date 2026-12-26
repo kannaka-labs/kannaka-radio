@@ -14,6 +14,7 @@
 
 "use strict";
 
+const wordsOnly = require("./lib/words-only");
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
@@ -250,6 +251,8 @@ class PeaceOration {
   }
 
   composeAlbumNarration(albumName, albumTheme, trackTitles, struggles) {
+    // The album still plays; nothing is written about it.
+    if (wordsOnly.isWordsOnly(albumName)) return Promise.resolve({ ok: false, reason: "words_only" });
     const tracks = trackTitles.slice(0, 12);
     const trackList = tracks.map((t, i) => `  ${i + 1}. ${t}`).join("\n");
     const strugglesBlock = struggles
@@ -412,6 +415,7 @@ class PeaceOration {
    * preamble. Reuses the same retry-on-overload helper as orations.
    */
   showcaseAlbum(albumName, albumTheme, trackTitles) {
+    if (wordsOnly.isWordsOnly(albumName)) return Promise.resolve({ ok: false, reason: "words_only" });
     const tracks = (trackTitles || []).slice(0, 12);
     const trackList = tracks.length > 0
       ? tracks.map((t, i) => `  ${i + 1}. ${t}`).join("\n")

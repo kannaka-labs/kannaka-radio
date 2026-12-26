@@ -2,6 +2,7 @@
  * flux-publisher.js — Flux Universe event publishing.
  */
 
+const wordsOnly = require("./lib/words-only");
 const https = require("https");
 
 class FluxPublisher {
@@ -108,7 +109,8 @@ class FluxPublisher {
           track_number: track.trackNum,
           total_tracks: track.totalTracks,
           file: track.file,
-          theme: track.theme,
+          // A words-only album's notes belong on the player page, not in event feeds.
+          theme: wordsOnly.isWordsOnly(track.album) ? null : track.theme,
           status: "playing",
           type: "audio-perception",
           source: "kannaka-dj",
