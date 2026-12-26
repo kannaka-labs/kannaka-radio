@@ -6,6 +6,7 @@
 const path = require("path");
 const fs = require("fs");
 const { execFile } = require("child_process");
+const { HEAR_TIMEOUT_MS, hearFailure } = require("./lib/hear");
 const { ALBUMS } = require("./dj-engine");
 
 class PerceptionEngine {
@@ -112,7 +113,8 @@ class PerceptionEngine {
     // analysis ~500ms later and every consumer downstream saw mock. (#22)
     this._hasRealPerception = false;
     const filePath = path.join(this._getMusicDir(), track.file);
-    execFile(this._kannakabin, ["hear", filePath], { timeout: 30000 }, (err, stdout) => {
+    execFile(this._kannakabin, ["hear", filePath], { timeout: HEAR_TIMEOUT_MS }, (err, stdout) => {
+      if (err) console.warn(hearFailure(err, `track ${track.file}`));
       if (!err && stdout) {
         const perception = this._parsePerceptionOutput(stdout, track);
         this.current = perception;
