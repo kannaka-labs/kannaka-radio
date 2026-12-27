@@ -9,6 +9,9 @@ const https = require("https");
 const http = require("http");
 const { execFile } = require("child_process");
 const { HEAR_TIMEOUT_MS, logHearFailure } = require("./lib/hear");
+
+/** How long the DJ waits for a recalled memory before talking about something else. */
+const RECALL_WAIT_MS = 15000;
 const { ALBUMS } = require("./dj-engine");
 const wordsOnly = require("./lib/words-only");
 const voiceEngine = require("./voice-engine");
@@ -1053,25 +1056,39 @@ class VoiceDJ {
     // `kannaka recall` prints a JSON array by default and has NO --json flag:
     // passing one exits 2, which is why this topic was silent until 2026-10-05.
     // The query is steered at research memories; the filter below is the guard.
+    //
+    // The DJ waits 15 s for an answer and then talks about something else, but
+    // the program is NOT stopped at 15 s: `kannaka recall` saves the store
+    // before it exits, and on a busy store that passes 15 s about once an hour.
+    // Killing it there left a store-sized temp file behind each time
+    // (2026-12-27). It gets the same long limit as `kannaka hear`.
+    const waitMs = this._recallWaitMs || RECALL_WAIT_MS;
     return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+      const timer = setTimeout(() => finish(null), waitMs);
       execFile(
         this._kannakabin,
         ["recall", `research ${query}`, "--top-k", "8"],
-        { timeout: 15000 },  // a recall takes ~4.2 s on O1; 5 s was too tight
+        { timeout: HEAR_TIMEOUT_MS },
         (err, stdout) => {
-          if (err || !stdout) return resolve(null);
+          if (done) {
+            if (err) console.warn(`   [recall] finished late with an error: ${err.signal || err.code || "failed"}`);
+            return;
+          }
+          if (err || !stdout) return finish(null);
           let memories;
           try {
             const results = JSON.parse(stdout.trim());
             memories = Array.isArray(results) ? results : (results.results || results.memories || []);
           } catch {
-            return resolve(null);  // never fall back to raw stdout lines: they are unfiltered
+            return finish(null);  // never fall back to raw stdout lines: they are unfiltered
           }
           for (const m of memories) {
             const line = onAirResearchLine(m && m.content);
-            if (line) return resolve({ content: line, similarity: m.similarity || 0 });
+            if (line) return finish({ content: line, similarity: m.similarity || 0 });
           }
-          resolve(null);
+          finish(null);
         }
       );
     });
