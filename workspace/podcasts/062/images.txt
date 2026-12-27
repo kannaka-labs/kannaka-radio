@@ -1,0 +1,27 @@
+# slide order, matched to the recording; cover card uses the cover picture
+gsp-e062-cabin-s2036440407.png
+gsp-e062-boots-s2082385266.png
+gsp-e062-lab-room-s4088737830.png
+gsp-e062-gloves-s3371031699.png
+gsp-e062-eye-s3603215154.png
+gsp-e062-red-jar-s237267969.png
+gsp-e062-throat-radio-s1186911513.png
+gsp-e062-receiver-s1698559400.png
+gsp-e062-empty-glass-s1422373674.png
+gsp-e062-four-mics-s1158156584.png
+gsp-e062-page-s14962530.png
+gsp-e062-blood-cells-s1350796728.png
+gsp-e062-soup-s2464260137.png
+gsp-e062-sailboat-s3497415129.png
+gsp-e062-rowboat-s1245979933.png
+gsp-e062-wall-map-s1384741224.png
+gsp-e062-empty-plate-s460404525.png
+gsp-e062-postman-s2993137417.png
+gsp-e062-dark-jar-s1172922555.png
+gsp-e062-racks-s3240662729.png
+gsp-e062-knock-door-s2314709072.png
+gsp-e062-open-cabin-s3365186528.png
+gsp-e062-eight-jars-s2608575713.png
+gsp-e062-man-board-s1114602451.png
+gsp-e062-blue-jar-s3497185527.png
+gsp-e062-last-lamp-s1369919780.png
