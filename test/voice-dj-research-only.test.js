@@ -16,7 +16,9 @@ const cp = require('child_process');
 // Stub execFile BEFORE voice-dj loads, so its destructured import gets the stub.
 let nextStdout = '[]';
 let lastArgs = null;
-cp.execFile = (bin, args, opts, cb) => { lastArgs = args; process.nextTick(() => cb(null, nextStdout, '')); return { pid: 0 }; };
+let lastOpts = null;
+let hang = false;
+cp.execFile = (bin, args, opts, cb) => { lastArgs = args; lastOpts = opts; if (hang) return { pid: 0 }; process.nextTick(() => cb(null, nextStdout, '')); return { pid: 0 }; };
 
 const { VoiceDJ, onAirResearchLine } = require(path.join(__dirname, '..', 'server', 'voice-dj'));
 
@@ -74,6 +76,16 @@ run('recall is called without --json and steered at research', async () => {
   assert.strictEqual(lastArgs[0], 'recall');
   assert.ok(!lastArgs.includes('--json'), `recall has no --json flag: ${lastArgs.join(' ')}`);
   assert.strictEqual(lastArgs[1], 'research night signal');
+});
+
+run('a slow recall is given up on, not killed in the middle of its save', async () => {
+  hang = true;
+  const t0 = Date.now();
+  const mem = await VoiceDJ.prototype._recallMemory.call({ _kannakabin: 'kannaka', _recallWaitMs: 40 }, 'x');
+  hang = false;
+  assert.strictEqual(mem, null);
+  assert.ok(Date.now() - t0 < 2000, 'the DJ moved on');
+  assert.ok(lastOpts.timeout >= 120000, `the program keeps its long limit: ${lastOpts.timeout}`);
 });
 
 chain.then(() => {
