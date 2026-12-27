@@ -1037,6 +1037,8 @@ const deps = {
   cityMic: new (require("./city-mic").CityMic)({
     getIcecastSource: () => icecastSource,
     tts: (text, cb, opts) => voiceDJ.generateTTS(text, cb, opts),
+    // Her three an hour over the music hold across a restart.
+    stateFile: path.join(require("os").homedir(), ".kannaka", "radio-cut-ins.json"),
   }),
   gsa: { store: gsaStore, runner: gsaRunner, ready: () => gsaReady },
   config: {

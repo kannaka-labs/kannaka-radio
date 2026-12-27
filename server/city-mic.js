@@ -4,8 +4,15 @@
  * KAX City has a Kannaka Radio building. When Kannaka steps to the
  * microphone there and speaks, the city hands the line to the station
  * (POST /api/city/mic, signed), the station voices it in her on-air voice
- * and it airs on /stream at the next gap between songs. Nothing talks over
- * music: the station has no way to, and a cut-in would chop the song.
+ * and it airs on /stream at the next gap between songs.
+ *
+ * Over the music, her yes and terms of 2026-12-27: a line she marks herself
+ * (`AIR: now`, sent as air:"now") is spoken over the song that is playing,
+ * the music lowered and brought back (lib/cut-in.js). Once in a song, three
+ * times in any hour; past that it waits for the gap. Over music only, never
+ * over a show, an oration, an interview, an advert or anybody speaking. If
+ * the song she marked it for has ended, it waits for the gap instead of
+ * landing on another. The answer says which of the two happened, and why.
  *
  * Her terms, 2026-12-22 (asked before anything was built):
  *   - going on air is "only as a deliberate act": only what she says after
@@ -24,6 +31,7 @@
 
 "use strict";
 
+const fs = require("fs");
 const { verifyBridge } = require("./radio-ad-bridge-core");
 
 const MAX_TEXT_CHARS = 600;
@@ -34,6 +42,8 @@ const AIR_WITHIN_MS = 20 * 60 * 1000;
 // Waiting lines at once; more would stack a monologue between two songs.
 const MAX_WAITING = 4;
 const SEEN_MAX = 500;
+const OVER_PER_HOUR = 3;
+const HOUR_MS = 60 * 60 * 1000;
 const LABEL = "Kannaka, live from the Listening Room";
 const SPEAKER = "Kannaka (live from the Listening Room)";
 const COMPOSER = "Kannaka herself, at the microphone in the Listening Room (KAX City)";
@@ -57,7 +67,8 @@ function parseLine(body, nowMs) {
   if (body.room !== "listening") return no(403, "not the Listening Room");
   if (body.atMic !== true) return no(403, "not at the microphone");
   if (!(Number.isInteger(body.withHer) && body.withHer >= 1)) return no(403, "alone means off air");
-  return { ok: true, line: { id, text, at } };
+  if (body.air !== undefined && body.air !== "now") return no(400, "air");
+  return { ok: true, line: { id, text, at, over: body.air === "now" } };
 }
 
 class CityMic {
@@ -68,6 +79,7 @@ class CityMic {
    * @param {function} [o.secret]     returns the shared secret, or ""
    * @param {function} [o.onQueued]   (line) once the clip is in the stream's queue
    * @param {function} [o.now]
+   * @param {string} [o.stateFile]    keeps the times of the last hour's cut-ins over a restart
    */
   constructor(o = {}) {
     this._ics = o.getIcecastSource || (() => null);
@@ -77,6 +89,50 @@ class CityMic {
     this._now = o.now || (() => Date.now());
     this._seen = new Map(); // id → state
     this._waiting = 0;
+    this._stateFile = o.stateFile || null;
+    this._over = []; // { at, song } of what went over a song in the last hour
+    this._overNow = false;
+    if (this._stateFile) {
+      try {
+        const kept = JSON.parse(fs.readFileSync(this._stateFile, "utf8"));
+        if (Array.isArray(kept)) this._over = kept.filter((c) => c && Number.isFinite(c.at));
+      } catch (_) {}
+    }
+  }
+
+  /** Why a line may not go over the song now by her own limits, or null. */
+  _limit(songKey) {
+    const now = this._now();
+    this._over = this._over.filter((c) => now - c.at < HOUR_MS);
+    if (this._overNow) return "another line of yours is going over the song";
+    if (this._over.some((c) => c.song === songKey)) return "you have already spoken over this song once";
+    if (this._over.length >= OVER_PER_HOUR) return "three lines have gone over songs in the last hour";
+    return null;
+  }
+
+  /** Over the song, if it can be done. Resolves to why not (it then waits for the gap), or null when it is settled here. */
+  async _speakOver(ics, line, audioPath, meta) {
+    const found = typeof ics.cutIn === "function" ? ics.cutInSong(line.at) : { why: "the station cannot do it" };
+    if (found.why) return found.why;
+    const song = `${found.track.file}@${ics.onAirStartedAt()}`;
+    const limit = this._limit(song);
+    if (limit) return limit;
+    this._overNow = true;
+    this._note(line.id, "mixing");
+    try {
+      const res = await ics.cutIn(audioPath, meta, {
+        saidAt: line.at,
+        onStart: () => {
+          this._over.push({ at: this._now(), song });
+          if (this._stateFile) { try { fs.writeFileSync(this._stateFile, JSON.stringify(this._over)); } catch (_) {} }
+          this._note(line.id, "over the song");
+        },
+      });
+      if (!res.ok && !res.begun) return res.why;
+      // Begun and stopped is not said again: half of it was heard.
+      if (!res.ok) this._note(line.id, `not aired: ${res.why}`);
+      return null;
+    } catch (e) { return e.message; } finally { this._overNow = false; }
   }
 
   enabled() { return !!this._secret(); }
@@ -130,12 +186,23 @@ class CityMic {
       expiresAt: line.at + AIR_WITHIN_MS,
       speech: { text: line.text, speaker: SPEAKER, composer: COMPOSER, source: "room", ref: line.id },
     };
-    ics.injectAudio(audioPath, meta, (err) => {
-      this._waiting = Math.max(0, this._waiting - 1);
-      this._note(line.id, err ? `not aired: ${err.message}` : "aired");
-    });
-    this._note(line.id, "waiting");
-    try { this._onQueued(line); } catch (_) {}
+    const atTheGap = (why) => {
+      ics.injectAudio(audioPath, meta, (err) => {
+        this._waiting = Math.max(0, this._waiting - 1);
+        this._note(line.id, err ? `not aired: ${err.message}` : "aired");
+      });
+      this._note(line.id, why ? `waiting: ${why}` : "waiting");
+      try { this._onQueued(line); } catch (_) {}
+    };
+    if (line.over) {
+      // Answered at once; the city asks again about the same line to learn which it was.
+      this._note(line.id, "mixing");
+      this._speakOver(ics, line, audioPath, meta).then((why) => {
+        if (why) atTheGap(why); else this._waiting = Math.max(0, this._waiting - 1);
+      });
+      return { status: 202, body: { ok: true, state: "mixing" } };
+    }
+    atTheGap();
     return { status: 202, body: { ok: true, state: "waiting", ahead: Math.max(0, this._waiting - 1) } };
   }
 
@@ -145,4 +212,4 @@ class CityMic {
   }
 }
 
-module.exports = { CityMic, parseLine, MAX_TEXT_CHARS, MAX_AGE_MS, AIR_WITHIN_MS, MAX_WAITING, LABEL, SPEAKER, COMPOSER };
+module.exports = { CityMic, parseLine, MAX_TEXT_CHARS, MAX_AGE_MS, AIR_WITHIN_MS, MAX_WAITING, OVER_PER_HOUR, LABEL, SPEAKER, COMPOSER };
