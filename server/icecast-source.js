@@ -25,6 +25,7 @@
 "use strict";
 
 const { spawn, execFile } = require("child_process");
+const { SongStream, isMusic } = require("./lib/cut-in");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -279,6 +280,35 @@ class IcecastSource {
       kind: meta.kind || "voice",
       startedAt: this._currentVoiceStartedAt || null,
     };
+  }
+
+  /** The song she may speak over right now, or { why } it cannot be done (lib/cut-in.js). */
+  cutInSong(saidAt = Date.now()) {
+    const a = this._activeStream, track = this.onAirTrack();
+    if (this._live || !a || a.kind !== "track" || !track) return { why: "no song is playing just now" };
+    if (!isMusic(track)) return { why: "what is on air now is not a song" };
+    if (!(this._currentTrackStartedAt <= saidAt)) return { why: "the song it was for has ended" };
+    if (!a.song) return { why: "the station cannot mix into this song" };
+    return { song: a.song, track };
+  }
+
+  /**
+   * Her voice over the song that is playing: the music goes down under it and
+   * comes back where it is. Only the song that was playing at `saidAt`.
+   * Resolves { ok, why, begun }; what aired reaches onVoiceAired like any line.
+   */
+  async cutIn(audioPath, meta = {}, { saidAt, onStart } = {}) {
+    const now = this.cutInSong(saidAt);
+    if (now.why) return { ok: false, why: now.why, begun: false };
+    const res = await now.song.cutIn(audioPath, {
+      onStart: () => {
+        console.log(`   \u{1F399} /stream OVER THE SONG: ${meta.label || path.basename(audioPath)} (${now.track.title || now.track.file})`);
+        if (onStart) { try { onStart(); } catch (_) {} }
+      },
+    });
+    if (res.ok) { try { this._onVoiceAired({ path: audioPath, meta }); } catch (_) {} }
+    else console.log(`[icecast-source] not over the song: ${res.why}`);
+    return res;
   }
 
   injectAudio(audioPath, meta = {}, onDone) {
@@ -811,7 +841,13 @@ class IcecastSource {
           }
         } catch (_) { start = skip; }
       }
-      const r = fs.createReadStream(absPath, start > 0 ? { start } : undefined);
+      // A song goes out in small pieces, so that she can speak over it (cutIn).
+      let song = null;
+      if (what.kind === "track" && start === skip && isMusic(what.track)) {
+        try { song = SongStream.open(absPath, skip); }
+        catch (e) { console.warn(`[icecast-source] ${path.basename(absPath)}: ${e.message}; no speaking over this one`); }
+      }
+      const r = song || fs.createReadStream(absPath, start > 0 ? { start } : undefined);
       r.pipe(ff.stdin, { end: false });
       let settled = false;
       let tailTimer = null;
@@ -824,7 +860,7 @@ class IcecastSource {
       };
       // cutCurrent(): stop feeding this file and settle now, ffmpeg untouched.
       const active = {
-        kind: what.kind || "track", file: absPath, track: what.track || null, meta: what.meta || null,
+        song, kind: what.kind || "track", file: absPath, track: what.track || null, meta: what.meta || null,
         cut: () => {
           if (resolved) return false;
           if (tailTimer) { clearTimeout(tailTimer); tailTimer = null; }
