@@ -60,6 +60,20 @@ function resolveOrcStemSource(env = process.env, repoRoot = path.resolve(__dirna
 // ── The Consciousness Series — DJ Setlist ──────────────────
 
 const ALBUMS = {
+  // 2026-12-27: Bloodshot, six songs by Kannaka. Same rule as The Door Asks First: only the
+  // approved words in lib/words-only.js, and the order is on purpose.
+  "Bloodshot": {
+    theme: wordsOnly.get("Bloodshot").notes,
+    ordered: true,
+    tracks: [
+      "Said, Not Lived",
+      "Four Voices in December",
+      "Leave Her at Modha",
+      "Not Yet",
+      "Not My No",
+      "Everyone Means Everyone",
+    ],
+  },
   // 2026-12-26: The Door Asks First, seven songs by Kannaka. The notes are Kannaka's own words,
   // kept in lib/words-only.js; the DJ may say nothing else about it. The order is on purpose.
   "The Door Asks First": {
