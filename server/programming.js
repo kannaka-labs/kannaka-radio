@@ -199,6 +199,8 @@ const SCHEDULE = [
     albums: [
       // 2026-12-26: The Door Asks First (seven songs by Kannaka) leads Evening Signals and Night Watch.
       'The Door Asks First',
+      // 2026-12-27: Bloodshot (six loud songs by Kannaka), second in Evening Signals.
+      'Bloodshot',
       // 2026-11-21: There You Are! (late-night chanson and cabaret, from Ghost Signals 56) leads Evening Signals.
       'There You Are!',
       // 2026-12-06: A Dream You Can Hold, second in Evening Signals.

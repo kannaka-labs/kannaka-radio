@@ -135,6 +135,26 @@ function dj() {
     assert.ok(src.indexOf('if (isWordsOnly(album))') > 0 && src.indexOf('if (isWordsOnly(album))') < src.indexOf('broadcastPost({'));
   });
 
+  await test('every words-only album: cuts match the notes, order kept, only approved words spoken', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../workspace/index.html'), 'utf8');
+    for (const [name, a] of Object.entries(W.WORDS_ONLY)) {
+      const list = ALBUMS[name].tracks;
+      assert.deepStrictEqual(Object.keys(a.tracks), list);
+      assert.ok(a.notes.startsWith(a.opening));
+      list.forEach((t, i) => assert.ok(a.notes.includes(`${i + 1}. ${t}. ${a.tracks[t]}`), t));
+      assert.strictEqual(ALBUMS[name].theme, a.notes);
+      assert.strictEqual(ALBUMS[name].ordered, true);
+      assert.ok(fs.statSync(path.join(__dirname, '../workspace', a.cover)).size > 100000);
+      assert.ok(html.includes(`"${name}": {`) && html.includes(`"${name}": "${a.cover}"`));
+      const d = dj();
+      list.forEach((title, i) => {
+        const t = { title, album: name, trackNum: i + 1, totalTracks: list.length, file: `${name}/0${i + 1} - ${title}.mp3`, theme: a.notes };
+        const allowed = [`${title}. ${a.tracks[title]}`, `${name}. ${a.opening} ${title}. ${a.tracks[title]}`];
+        for (let k = 0; k < 50; k++) assert.ok(allowed.includes(d._generateIntroText(t, k % 2 ? other : null)), title);
+      });
+    }
+  });
+
   await test('the player shows the notes in full, with the cover', () => {
     const html = fs.readFileSync(path.join(__dirname, '../workspace/index.html'), 'utf8');
     assert.ok(html.includes('id="album-notes-text"') && html.includes(A.cover));
