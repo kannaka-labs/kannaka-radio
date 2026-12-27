@@ -31,6 +31,7 @@ const RUN_IN = 12;             // frames decoded before the stretch, then droppe
 const RUN_OUT = 4;
 const END_WITHIN = 40;         // frames the end may move to find a good place (about 1 s)
 const CHUNK = 4096;
+const HOLD_MS = 5000;          // the encoder has 6 s or more in hand; the feed never waits longer than this
 const DOWN_S = 0.9;            // the music goes down over this
 const VOICE_AFTER_S = 0.7;     // her voice starts this far in
 const HOLD_S = 0.35;           // quiet after her last word
@@ -231,6 +232,7 @@ class SongStream extends Readable {
     super({ highWaterMark: CHUNK });
     this.song = song; this.index = index;
     this._pos = start; this._splice = null;
+    this._until = Infinity; this._waits = false;
     this.once("close", () => { const p = this._splice; if (p) { this._splice = null; p.gone(p.begun); } });
   }
 
@@ -252,22 +254,30 @@ class SongStream extends Readable {
       this.push(piece);
       return;
     }
-    const end = Math.min(this.song.length, this._pos + CHUNK, p ? p.from : Infinity);
+    // The mix for this place is being made: the encoder plays on from what it has.
+    if (this._pos >= this._until) { this._waits = true; return; }
+    const end = Math.min(this.song.length, this._pos + CHUNK, this._until, p ? p.from : Infinity);
     if (end <= this._pos) { this.push(null); return; }
     const piece = this.song.subarray(this._pos, end);
     this._pos = end;
     this.push(piece);
   }
 
+  _goOn() {
+    this._until = Infinity;
+    if (this._waits) { this._waits = false; this._read(); }
+  }
+
   /**
-   * Put the voice into the song, `leadS` seconds from what has been handed
-   * over so far. Resolves { ok:true } once it is through, or { ok:false, why,
+   * Put the voice into the song at the next place not yet handed over
+   * (`leadS` seconds later, for tests). The feed waits there for the mix. Resolves { ok:true } once it is through, or { ok:false, why,
    * begun }; onStart when its first piece is handed over.
    */
-  async cutIn(voicePath, { leadS = 6, onStart = () => {} } = {}) {
+  async cutIn(voicePath, { leadS = 0, onStart = () => {}, onPlaced = () => {} } = {}) {
     const no = (why, begun = false) => ({ ok: false, why, begun });
     if (this._splice || this._busy) return no("another line is already going over this song");
     this._busy = true;
+    let timer = null;
     try {
       const voice = await readVoice(voicePath);
       const { at, rate, frames } = this.index;
@@ -275,6 +285,8 @@ class SongStream extends Readable {
       let n = framesFor(voice.seconds, rate);
       if (s + n + RUN_OUT > frames) return no("the song is nearly over");
       n = endWell(this.song, this.index, s, n);
+      this._until = at[s];
+      timer = setTimeout(() => this._goOn(), HOLD_MS);
       const mix = await mixStretch({ song: this.song, index: this.index, s, n, voicePath, voice });
       if (this.destroyed) return no("the song has ended");
       if (this._pos > at[s]) return no("the mix was not ready in time");
@@ -283,8 +295,10 @@ class SongStream extends Readable {
           from: at[s], to: at[s + n], mix, sent: 0, begun: false, start: onStart,
           through: () => resolve({ ok: true }), gone: (begun) => resolve(no("the song was stopped", begun)),
         };
+        onPlaced((s * SAMPLES) / rate);
+        clearTimeout(timer); this._goOn();
       });
-    } catch (e) { return no(e.message); } finally { this._busy = false; }
+    } catch (e) { return no(e.message); } finally { this._busy = false; clearTimeout(timer); if (!this._splice) this._goOn(); }
   }
 }
 

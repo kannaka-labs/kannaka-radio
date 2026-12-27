@@ -301,6 +301,7 @@ class IcecastSource {
     const now = this.cutInSong(saidAt);
     if (now.why) return { ok: false, why: now.why, begun: false };
     const res = await now.song.cutIn(audioPath, {
+      onPlaced: (sec) => console.log(`[icecast-source] over the song from ${sec.toFixed(1)} s of it`),
       onStart: () => {
         console.log(`   \u{1F399} /stream OVER THE SONG: ${meta.label || path.basename(audioPath)} (${now.track.title || now.track.file})`);
         if (onStart) { try { onStart(); } catch (_) {} }

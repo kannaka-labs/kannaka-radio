@@ -152,6 +152,20 @@ function rig(o = {}) {
         assert.ok(rms(b, quiet, 4000) < 0.4 * rms(a, quiet, 4000), 'the music is down');
       });
     }
+    await run('the feed waits at that place for the mix, nothing is lost, and a failed mix lets the song go on', async () => {
+      const f = path.join(dir, 's44100.mp3');
+      const s = C.SongStream.open(f);
+      const p = s.cutIn(voice, { leadS: 8 });
+      while (s._until === Infinity) await new Promise((r) => setTimeout(r, 5));
+      const all = drain(s);
+      while (!s._waits && !s._splice) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(s._pos <= (s._splice ? s._splice.from : s._until), 'nothing past the place is handed over before the mix is there');
+      await all; assert.deepStrictEqual(await p, { ok: true });
+      const broken = path.join(dir, 'broken.mp3'); fs.writeFileSync(broken, 'not sound');
+      const t = C.SongStream.open(f);
+      assert.strictEqual((await t.cutIn(broken, { leadS: 8 })).ok, false);
+      assert.ok((await drain(t)).equals(fs.readFileSync(f)), 'the song is whole');
+    });
     await run('a stopped song says so, and a song too near its end is left alone', async () => {
       const f = path.join(dir, 's44100.mp3');
       const s = C.SongStream.open(f);
