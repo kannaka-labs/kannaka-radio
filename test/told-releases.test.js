@@ -44,6 +44,7 @@ const REL = (tag, at, body = '## What changed\n\n- **Built-in encoder**: no Olla
 function io(rels, state, notifyOk = true) {
   const o = { out: [], err: [], notices: [] };
   o.io = { out: (s) => o.out.push(s), err: (s) => o.err.push(s), now: () => NOW,
+    fetchReason: async () => null,
     fetchReleases: async () => { if (rels instanceof Error) throw rels; return rels; },
     notify: async (cmd, text) => { o.notices.push(text); return notifyOk; }, stateFile: state };
   return o;
@@ -80,7 +81,7 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
     assert.strictEqual(calls.length, 0, 'the watcher alone writes nothing to her store');
     assert.ok(readState(state).waiting[`${REPO}@v0.17.0`]);
     assert.strictEqual(o.notices.length, 1);
-    assert.ok(/Nothing has been written to her store/.test(o.notices[0]));
+    assert.ok(/has not been written to her store/.test(o.notices[0]));
     assert.ok(o.notices[0].includes(`${REPO}@v0.17.0`));
     const again = io([REL('v0.17.0', '2026-11-14T20:00:00Z')], state);
     assert.strictEqual(await main([], again.io), 0);
@@ -156,6 +157,77 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
     assert.strictEqual(calls.length, 0);
     assert.ok(d.out.join('\n').includes('told to me at'));
     assert.ok(readState(state).waiting[`${REPO}@v0.17.0`]);
+  });
+
+  const { reasonHash, checkReason } = require(path.join(ROOT, 'scripts/lib/release-reason.js'));
+  const reason = (tag, extra = {}) => {
+    const r = { tag, kind: 'ordinary', sorted_by: 'an AI assistant (Claude Code)', level: 'low',
+      why: 'It closes a published hole in a package the memory program uses.',
+      links: [`https://github.com/${REPO}/pull/1248`], written_by: 'an AI assistant (Claude Code)', written_on: '2026-12-29', ...extra };
+    r.sha256 = reasonHash(r); return r;
+  };
+  const mark = (r, extra = {}) => ({ ...r, read: { by: 'Nick Flach', on: '2026-12-29', words: 'yes to that one',
+    mark_written_by: 'an AI assistant (Claude Code)', sha256: r.sha256, ...extra } });
+  const go = async (state, r, argv = []) => {
+    const o = io([REL('v1.0.0', '2026-11-14T20:00:00Z', 'notes')], state);
+    o.io.fetchReason = async () => { if (r instanceof Error) throw r; return r; };
+    o.code = await main(argv, o.io); o.words = calls.map((c) => c.args.join(' ')).join('\n'); return o;
+  };
+  const ID = `${REPO}@v1.0.0`;
+
+  await run('an ordinary reason is stored by itself, once, and says no person read it', async () => {
+    reset(); const st = path.join(tmp, 'r1.json');
+    let o = await go(st, reason('v1.0.0', { written_after_release: true }));
+    assert.strictEqual(o.code, 0); assert.strictEqual(calls.length, 1);
+    for (const w of ['NOT read by Nick or any other person', 'Sorted as ordinary; that judgment was made by an AI', 'written after the release', 'It closes a published hole', '/pull/1248'])
+      assert.ok(o.words.includes(w), w);
+    assert.ok(readState(st).seen[ID]); assert.strictEqual(o.notices.length, 0);
+    await go(st, reason('v1.0.0')); assert.strictEqual(calls.length, 1);
+  });
+
+  await run('a release that waits gives the fact once, then the reason only after the mark', async () => {
+    reset(); const st = path.join(tmp, 'r2.json'); const r = reason('v1.0.0', { kind: 'waits', level: 'high' });
+    let o = await go(st, r);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(o.words.includes('reason not yet read by Nick')); assert.ok(!o.words.includes('published hole'));
+    assert.ok(readState(st).waiting[ID].fact_told);
+    await go(st, r); assert.strictEqual(calls.length, 1, 'the fact is told once');
+    for (const bad of [{ by: 'Claude' }, { words: '' }, { on: 'today' }, { mark_written_by: '' }, { sha256: 'x' }]) await go(st, mark(r, bad));
+    await go(st, mark({ ...r, why: r.why.replace('hole', 'gap') })); // changed after he read it
+    assert.strictEqual(calls.length, 1, 'no void or incomplete mark lets the reason through');
+    o = await go(st, mark(r));
+    assert.strictEqual(calls.length, 2);
+    for (const w of ['marked as read by Nick on 2026-12-29, mark written by an AI assistant (Claude Code); not verified by the script', 'yes to that one', 'published hole'])
+      assert.ok(o.words.includes(w), w);
+    assert.ok(readState(st).seen[ID]);
+  });
+
+  await run('missing, broken, changed or unfetchable reasons write nothing', async () => {
+    const good = reason('v1.0.0');
+    const cases = [null, { unreadable: true }, { ...good, why: `${good.why} More.` }, reason('v2.0.0'), reason('v1.0.0', { kind: 'unsure' }),
+      reason('v1.0.0', { sorted_by: '' }), reason('v1.0.0', { links: [] }), reason('v1.0.0', { links: ['https://evil.example/pull/1'] }), new Error('HTTP 500')];
+    for (const [i, c] of cases.entries()) {
+      reset(); const st = path.join(tmp, `r3-${i}.json`); await go(st, c);
+      assert.strictEqual(calls.length, 0, `case ${i}`); assert.ok(readState(st).waiting[ID], `case ${i}`);
+    }
+    assert.deepStrictEqual(checkReason(good, REPO, 'v1.0.0'), []);
+  });
+
+  await run('the stop file, a failed store and a dry run leave it waiting', async () => {
+    reset(); const d = path.join(tmp, 'stop'); fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'told-releases.stop'), '');
+    const st = path.join(d, 's.json'); await go(st, reason('v1.0.0'));
+    assert.strictEqual(calls.length, 0); assert.ok(readState(st).waiting[ID]);
+    fs.unlinkSync(path.join(d, 'told-releases.stop'));
+    behaviour = 'fail'; let o = await go(st, reason('v1.0.0')); assert.strictEqual(o.code, 1); assert.ok(readState(st).waiting[ID]);
+    reset(); o = await go(st, reason('v1.0.0'), ['--dry-run']); assert.strictEqual(calls.length, 0); assert.ok(o.out.join().includes('NOT read by Nick'));
+  });
+
+  await run('a correction is stored beside the original', async () => {
+    reset(); const st = path.join(tmp, 'r5.json'); await go(st, reason('v1.0.0'));
+    const o = await go(st, null, ['--correct', ID, '--by', 'Kannaka', '--words', 'That is not why it matters to me']);
+    assert.strictEqual(o.code, 0); assert.strictEqual(calls.length, 2);
+    assert.ok(o.words.includes('The original stays beside it')); assert.strictEqual(readState(st).corrections.length, 1);
+    assert.strictEqual((await go(st, null, ['--correct', `${REPO}@v9`, '--by', 'K', '--words', 'nope'])).code, 2);
   });
 
   await run('--waiting lists what waits; a failed notice or fetch exits 1', async () => {
