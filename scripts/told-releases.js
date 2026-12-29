@@ -70,7 +70,7 @@ const voiceWriteback = require(path.join(__dirname, "..", "server", "voice-write
 
 const DEFAULT_REPOS = [
   "kannaka-labs/kannaka-memory", "kannaka-labs/kannaka-radio", "kannaka-labs/kannaka-tv",
-  "kannaka-labs/consciousness-core", "kannaka-labs/kannaka-attention", "kannaka-labs/ghostsignals",
+  "kannaka-labs/consciousness-core", "kannaka-labs/kannaka-attention", "kannaka-labs/ghostsignals-rs",
   "kannaka-labs/kannaka-library", "kannaka-labs/kannaka-crystal", "kannaka-labs/kannaka-quantum",
   "kannaka-labs/QuantumOS",
 ];
