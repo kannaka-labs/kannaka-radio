@@ -248,10 +248,11 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
   vw._reset();
   fs.rmSync(tmp, { recursive: true, force: true });
   const PLUG = 'kannaka-labs/kannaka-radio';
-  const web = (version, tags, asked = []) => async (host, p) => {
+  const web = (version, tags, asked = [], atTag = '2.0.2') => async (host, p) => {
     asked.push(p);
     if (p.endsWith('/HEAD/.claude-plugin/plugin.json')) return version ? { status: 200, body: JSON.stringify({ version }) } : { status: 404, body: '' };
     if (p.endsWith('/git/matching-refs/tags')) return { status: 200, body: JSON.stringify(tags.map((t) => ({ ref: `refs/tags/${t}` }))) };
+    if (p.includes('/refs/tags/')) return { status: 200, body: JSON.stringify({ version: atTag }) };
     const c = { commit: { committer: { date: '2026-11-15T01:00:00Z' } } };
     return { status: 200, body: JSON.stringify(p.includes('?') ? [c] : c) };
   };
@@ -260,7 +261,7 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
     const asked = [];
     const v = await fetchPluginVersions(PLUG, (t) => t === 'v2.0.0', web('2.0.1', ['plugin-v2.0.0', 'v2.0.1', 'v2', 'demo-v1.0.0'], asked));
     assert.deepStrictEqual(v.map((x) => [x.tag_name, x.published_at]), [['v2.0.1', '2026-11-15T01:00:00Z'], ['v2.0.0', null]]);
-    assert.strictEqual(asked.length, 3); // one date, only for the unknown one
+    assert.strictEqual(asked.length, 4); // the date and the plugin at the tag, only for the unknown one
     await assert.rejects(fetchPluginVersions(PLUG, () => true, web(null, [])), /plugin\.json: HTTP 404/);
     await assert.rejects(fetchPluginVersions(PLUG, () => true, web('soon', [])), /no readable version/);
   });
@@ -281,6 +282,13 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
     assert.ok(JSON.stringify(calls[0].args).includes('The kannaka-radio plugin, version 2.0.2, went out to people'));
     o = mk(); assert.strictEqual(await main([], o.io), 0);
     assert.deepStrictEqual([readState(f).waiting, calls.length], [{}, 1]);
+  });
+
+  await run('a tag that is not the plugin version is told as a tag, not as a plugin that went out', async () => {
+    const [, v] = await fetchPluginVersions(PLUG, () => false, web('0.2.3', ['v0.2.10'], [], '0.2.3'));
+    const t = toldMemory(waitingEntry(PLUG, v, 'x'), 'y', { by: 'N', why: 'w', level: 'low' }).text;
+    assert.ok(/^kannaka-radio was tagged v0\.2\.10, .* Its plugin had version 0\.2\.3 at that tag\.$/.test(t), t);
+    assert.ok(!/went out/.test(t));
   });
 
   await run('a plugin repo that cannot be read is a failure, and stays unwatched until it can', async () => {

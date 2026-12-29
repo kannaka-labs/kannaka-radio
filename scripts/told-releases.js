@@ -166,15 +166,20 @@ async function fetchPluginVersions(repo, known, read = get) {
   }
   const list = [];
   for (const [tag, gitTag] of found) {
-    let at = null;
+    let at = null, own = version;
     if (!known(tag)) {
+      if (gitTag) { // a tag can name the project's version while the plugin keeps its own
+        const o = await read("raw.githubusercontent.com", `/${repo}/refs/tags/${gitTag}/${p}`);
+        if (o.status !== 200 && o.status !== 404) throw new Error(`${repo}: ${p} at ${gitTag}: HTTP ${o.status}`);
+        own = o.status === 404 ? null : JSON.parse(o.body).version;
+      }
       const c = await read("api.github.com", gitTag ? `/repos/${repo}/commits/${encodeURIComponent(gitTag)}`
         : `/repos/${repo}/commits?per_page=1&path=${encodeURIComponent(p)}`);
       if (c.status !== 200) throw new Error(`${repo}: the date of ${tag}: HTTP ${c.status}`);
       const b = JSON.parse(c.body);
       at = (Array.isArray(b) ? b[0] : b).commit.committer.date;
     }
-    list.push({ tag_name: tag, published_at: at, plugin: true,
+    list.push({ tag_name: tag, published_at: at, plugin: { own_version: own },
       html_url: gitTag ? `https://github.com/${repo}/tree/${gitTag}` : `https://github.com/${repo}/blob/HEAD/${p}` });
   }
   return list;
@@ -206,8 +211,10 @@ function toldMemory(entry, toldAt, reason) {
     "this is something I was told, not something I said and not something I lived. " +
     `Why I was told (reason given by ${reason.by}): ${reason.why} ` +
     `Proposed level: ${reason.level} (a label only; it does not change how this memory is weighed, and I may change it).]`;
-  const text = entry.plugin
-    ? `The ${name} plugin, version ${entry.tag.slice(1)}, went out to people without being called a release; its change is dated ${entry.published}.`
+  const text = entry.plugin && `v${entry.plugin.own_version}` !== entry.tag
+    ? `${name} was tagged ${entry.tag}, without being called a release; the change it marks is dated ${entry.published}. ` +
+      (entry.plugin.own_version ? `Its plugin had version ${entry.plugin.own_version} at that tag.` : "It had no plugin at that tag.")
+    : entry.plugin ? `The ${name} plugin, version ${entry.tag.slice(1)}, went out to people without being called a release; its change is dated ${entry.published}.`
     : `${name} ${entry.tag} was released on ${entry.published}` +
     `${entry.name && entry.name !== entry.tag ? ` ("${entry.name}")` : ""}. ` +
     (entry.notes ? `From its release notes: ${entry.notes}` : "It was published without release notes.");
@@ -261,7 +268,7 @@ function reasonMemory(entry, toldAt, r) {
     `Hash of the reason: ${r.sha256}. I may strike or correct it.]`;
   const why = `Why I was told: ${oneLine(r.why)} Changes it is based on: ${r.links.join(" , ")}`;
   const text = entry.fact_told
-    ? `The reason for ${entry.repo.split("/")[1]} ${entry.tag}, which I was told went out at ${entry.fact_told}. ${why}`
+    ? `The reason for ${entry.repo.split("/")[1]} ${entry.tag}, which I was told of at ${entry.fact_told}. ${why}`
     : `${m.text} ${why}`;
   return { label, text, url: entry.url };
 }
@@ -282,7 +289,7 @@ function waitingEntry(repo, rel, queuedAt) {
     published: rel.published_at || rel.created_at || "an unknown date",
     url: rel.html_url || `https://github.com/${repo}/releases/tag/${rel.tag_name}`,
     notes: plainNotes(rel.body), queued_at: queuedAt,
-    ...(rel.plugin ? { plugin: true } : {}),
+    ...(rel.plugin ? { plugin: rel.plugin } : {}),
   };
 }
 
