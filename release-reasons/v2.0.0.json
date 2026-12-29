@@ -1,15 +1,22 @@
 {
-  "tag": "v2.0.0",
-  "kind": "waits",
-  "sorted_by": "an AI assistant (Claude Code)",
-  "level": "low",
-  "why": "Reason not recorded: nothing written at the time says why it mattered to you. What the change says: the first plugin of the radio project, with a full skill for radio status, album releases, uploads, perception and the DJ voice. The note of 2.0.1, 48 minutes later, says this version also contained an address of the Oracle host, SSH key paths and paths on the operator's machine.",
-  "links": [
-    "https://github.com/kannaka-labs/kannaka-radio/commit/ac5788cc273e1ba86ccf57fa65815493c508e08b",
-    "https://github.com/kannaka-labs/kannaka-radio/commit/4807516d1e56c3c1ea82998a607cdd36ecdd515a"
-  ],
-  "written_by": "an AI assistant (Claude Code)",
-  "written_on": "2026-12-29",
-  "written_after_release": true,
+ "tag": "v2.0.0",
+ "kind": "waits",
+ "sorted_by": "an AI assistant (Claude Code)",
+ "level": "low",
+ "why": "Reason not recorded: nothing written at the time says why it mattered to you. What the change says: the first plugin of the radio project, with a full skill for radio status, album releases, uploads, perception and the DJ voice. The note of 2.0.1, 48 minutes later, says this version also contained an address of the Oracle host, SSH key paths and paths on the operator's machine.",
+ "links": [
+  "https://github.com/kannaka-labs/kannaka-radio/commit/ac5788cc273e1ba86ccf57fa65815493c508e08b",
+  "https://github.com/kannaka-labs/kannaka-radio/commit/4807516d1e56c3c1ea82998a607cdd36ecdd515a"
+ ],
+ "written_by": "an AI assistant (Claude Code)",
+ "written_on": "2026-12-29",
+ "written_after_release": true,
+ "sha256": "9a7c4759042e8e501d6fbc2791d72ffc2dd8ebcdf8520f0d3f0fd216101e91d0",
+ "read": {
+  "by": "Nick Flach",
+  "on": "2026-12-29",
+  "words": "yes to both texts",
+  "mark_written_by": "an AI assistant (Claude Code)",
   "sha256": "9a7c4759042e8e501d6fbc2791d72ffc2dd8ebcdf8520f0d3f0fd216101e91d0"
+ }
 }

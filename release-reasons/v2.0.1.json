@@ -1,14 +1,21 @@
 {
-  "tag": "v2.0.1",
-  "kind": "waits",
-  "sorted_by": "an AI assistant (Claude Code)",
-  "level": "low",
-  "why": "Reason not recorded: nothing written at the time says why it mattered to you. What the change says: it removed the album release pipeline, which was not public yet, and an Oracle host address, SSH key paths and paths on the operator's machine that 2.0.0 contained; after it the skill describes only the public side of the radio. It does not say whether anyone had installed 2.0.0.",
-  "links": [
-    "https://github.com/kannaka-labs/kannaka-radio/commit/4807516d1e56c3c1ea82998a607cdd36ecdd515a"
-  ],
-  "written_by": "an AI assistant (Claude Code)",
-  "written_on": "2026-12-29",
-  "written_after_release": true,
+ "tag": "v2.0.1",
+ "kind": "waits",
+ "sorted_by": "an AI assistant (Claude Code)",
+ "level": "low",
+ "why": "Reason not recorded: nothing written at the time says why it mattered to you. What the change says: it removed the album release pipeline, which was not public yet, and an Oracle host address, SSH key paths and paths on the operator's machine that 2.0.0 contained; after it the skill describes only the public side of the radio. It does not say whether anyone had installed 2.0.0.",
+ "links": [
+  "https://github.com/kannaka-labs/kannaka-radio/commit/4807516d1e56c3c1ea82998a607cdd36ecdd515a"
+ ],
+ "written_by": "an AI assistant (Claude Code)",
+ "written_on": "2026-12-29",
+ "written_after_release": true,
+ "sha256": "cebaf617cabe531915ca5aac9930ebb71feb059f4c09c388196e966b4ced4f9c",
+ "read": {
+  "by": "Nick Flach",
+  "on": "2026-12-29",
+  "words": "yes to both texts",
+  "mark_written_by": "an AI assistant (Claude Code)",
   "sha256": "cebaf617cabe531915ca5aac9930ebb71feb059f4c09c388196e966b4ced4f9c"
+ }
 }

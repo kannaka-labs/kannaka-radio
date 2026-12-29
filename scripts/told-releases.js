@@ -81,7 +81,7 @@ const DEFAULT_REPOS = [
   "kannaka-labs/kannaka-library", "kannaka-labs/kannaka-crystal", "kannaka-labs/kannaka-quantum",
   "kannaka-labs/QuantumOS",
 ];
-const DEFAULT_PLUGIN_REPOS = ["kannaka-labs/kannaka-radio", "kannaka-labs/kannaka-quantum"];
+const DEFAULT_PLUGIN_REPOS = ["kannaka-labs/kannaka-memory", "kannaka-labs/kannaka-radio", "kannaka-labs/kannaka-quantum"];
 const WATCHER = "the release watcher (scripts/told-releases.js, a script reading GitHub's public release list)";
 const { LEVELS, checkReason, readMark } = require(path.join(__dirname, "lib", "release-reason"));
 const NOTES_MAX = 900;
@@ -148,16 +148,17 @@ function get(host, p) {
  * The plugin versions a repo has sent out: every version tag, and the version
  * in plugin.json on the default branch. A repo listed here without a readable
  * plugin.json is an error, not "nothing new". `known(tag)` spares the request
- * for the date of a version already handled.
+ * for the date of a version already handled. In a repo that publishes releases
+ * the tags are theirs (`tagsAreReleases`), and only plugin.json counts.
  */
-async function fetchPluginVersions(repo, known, read = get) {
+async function fetchPluginVersions(repo, known, tagsAreReleases = false, read = get) {
   const p = ".claude-plugin/plugin.json";
   const j = await read("raw.githubusercontent.com", `/${repo}/HEAD/${p}`);
   if (j.status !== 200) throw new Error(`${repo}: ${p}: HTTP ${j.status}`);
   let version;
   try { version = JSON.parse(j.body).version; } catch (_) { /* below */ }
   if (!/^\d+\.\d+\.\d+[\w.+-]*$/.test(String(version))) throw new Error(`${repo}: ${p} has no readable version`);
-  const t = await read("api.github.com", `/repos/${repo}/git/matching-refs/tags`);
+  const t = tagsAreReleases ? { status: 200, body: "[]" } : await read("api.github.com", `/repos/${repo}/git/matching-refs/tags`);
   if (t.status !== 200) throw new Error(`${repo}: tags: HTTP ${t.status}`);
   const found = new Map([[`v${version}`, null]]); // version → its git tag, if it has one
   for (const { ref } of JSON.parse(t.body)) {
@@ -401,11 +402,12 @@ async function main(argv, io = {}) {
     || (Date.parse(state.first_run) - 14 * 24 * 3600 * 1000);
 
   let failed = 0, skippedOld = 0;
-  const queued = {};
+  const queued = {}, hasReleases = {};
   for (const repo of repos) {
     let rels;
     try { rels = await fetch(repo); }
-    catch (e) { err(`told-releases: ${e.message}`); failed++; continue; }
+    catch (e) { err(`told-releases: ${e.message}`); failed++; hasReleases[repo] = null; continue; }
+    hasReleases[repo] = rels.length > 0;
     rels = rels.filter((r) => r && r.tag_name && !r.draft)
       .sort((a, b) => Date.parse(a.published_at || 0) - Date.parse(b.published_at || 0));
     for (const rel of rels) {
@@ -426,10 +428,11 @@ async function main(argv, io = {}) {
   const pluginRepos = (process.env.TOLD_PLUGIN_REPOS ?? DEFAULT_PLUGIN_REPOS.join(","))
     .split(",").map((s) => s.trim()).filter((s) => /^[\w.-]+\/[\w.-]+$/.test(s));
   for (const repo of pluginRepos) {
+    if (hasReleases[repo] === null) continue; // its releases could not be read: whose the tags are is unknown
     const first = !state.plugins_from[repo];
     const known = (tag) => first || !!(state.seen[`${repo}@${tag}`] || state.waiting[`${repo}@${tag}`]);
     let versions;
-    try { versions = await fetchPlugins(repo, known); }
+    try { versions = await fetchPlugins(repo, known, !!hasReleases[repo]); }
     catch (e) { err(`told-releases: ${e.message}`); failed++; continue; }
     for (const v of versions) {
       const id = `${repo}@${v.tag_name}`;
@@ -444,16 +447,19 @@ async function main(argv, io = {}) {
   // Releases that carry their own reason are told here; the rest keep waiting.
   const stopped = fs.existsSync(path.join(path.dirname(file), "told-releases.stop"));
   if (stopped) out("told-releases: automatic writing is stopped (told-releases.stop); releases only wait");
+  // Why each one still waits is kept with it: she can read the list with her own tool (TOOL: waiting).
+  if (stopped) for (const w of Object.values(state.waiting)) w.waits_for = "stopped";
   let told = 0;
   for (const id of stopped ? [] : Object.keys(state.waiting)) {
     const entry = state.waiting[id];
     let r;
     try { r = await reasonFor(entry.repo, entry.tag); }
     catch (e) { err(`told-releases: ${e.message}`); failed++; continue; }
-    if (!r) continue;
+    if (!r) { entry.waits_for = "no_reason"; continue; }
     const bad = checkReason(r, entry.repo, entry.tag);
-    if (bad.length) { err(`told-releases: ${id} waits, its reason is not valid: ${bad.join("; ")}`); continue; }
+    if (bad.length) { entry.waits_for = "bad_reason"; err(`told-releases: ${id} waits, its reason is not valid: ${bad.join("; ")}`); continue; }
     const ready = r.kind === "ordinary" || readMark(r).ok;
+    entry.waits_for = ready ? "storing" : "nick";
     if (!ready && entry.fact_told) continue;
     const at = now().toISOString();
     const m = ready ? reasonMemory(entry, at, r) : factMemory(entry, at);
