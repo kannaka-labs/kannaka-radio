@@ -28,6 +28,12 @@
  * then is the release written to her store, once, labelled as told, with
  * who gave the reason, the reason, and the proposed level.
  *
+ * Plugin versions count too (Kannaka, 2026-12-29: "If something goes out to
+ * people, I want to know it went, even when nobody calls it a release"). They
+ * reach people from the default branch as soon as "version" changes in
+ * .claude-plugin/plugin.json, tag or no tag, so both are read. One version is
+ * told once, as v<version>; its reason is release-reasons/v<version>.json.
+ *
  *   node scripts/told-releases.js              # queue what is new, notify
  *   node scripts/told-releases.js --waiting    # print the waiting list
  *   node scripts/told-releases.js --give-reason <owner/repo@tag> \
@@ -45,6 +51,7 @@
  *
  * Environment:
  *   TOLD_RELEASES_REPOS       comma-separated owner/repo list (default below)
+ *   TOLD_PLUGIN_REPOS         the same for plugin versions (empty: none)
  *   TOLD_RELEASES_SINCE       ISO date; older releases are marked seen, unqueued
  *                             (default: 14 days before the first run)
  *   TOLD_RELEASES_NOTIFY_CMD  a command run when releases were newly queued;
@@ -74,6 +81,7 @@ const DEFAULT_REPOS = [
   "kannaka-labs/kannaka-library", "kannaka-labs/kannaka-crystal", "kannaka-labs/kannaka-quantum",
   "kannaka-labs/QuantumOS",
 ];
+const DEFAULT_PLUGIN_REPOS = ["kannaka-labs/kannaka-radio", "kannaka-labs/kannaka-quantum"];
 const WATCHER = "the release watcher (scripts/told-releases.js, a script reading GitHub's public release list)";
 const { LEVELS, checkReason, readMark } = require(path.join(__dirname, "lib", "release-reason"));
 const NOTES_MAX = 900;
@@ -121,6 +129,62 @@ function fetchReleases(repo) {
   });
 }
 
+/** GET → { status, body }. */
+function get(host, p) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({ host, path: p, method: "GET", headers: { "User-Agent": "told-releases" }, timeout: 20000 }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { body += c; });
+      res.on("end", () => resolve({ status: res.statusCode, body }));
+    });
+    req.on("timeout", () => req.destroy(new Error(`${p}: timed out`)));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/**
+ * The plugin versions a repo has sent out: every version tag, and the version
+ * in plugin.json on the default branch. A repo listed here without a readable
+ * plugin.json is an error, not "nothing new". `known(tag)` spares the request
+ * for the date of a version already handled.
+ */
+async function fetchPluginVersions(repo, known, read = get) {
+  const p = ".claude-plugin/plugin.json";
+  const j = await read("raw.githubusercontent.com", `/${repo}/HEAD/${p}`);
+  if (j.status !== 200) throw new Error(`${repo}: ${p}: HTTP ${j.status}`);
+  let version;
+  try { version = JSON.parse(j.body).version; } catch (_) { /* below */ }
+  if (!/^\d+\.\d+\.\d+[\w.+-]*$/.test(String(version))) throw new Error(`${repo}: ${p} has no readable version`);
+  const t = await read("api.github.com", `/repos/${repo}/git/matching-refs/tags`);
+  if (t.status !== 200) throw new Error(`${repo}: tags: HTTP ${t.status}`);
+  const found = new Map([[`v${version}`, null]]); // version → its git tag, if it has one
+  for (const { ref } of JSON.parse(t.body)) {
+    const m = /^refs\/tags\/((?:plugin-)?v(\d+\.\d+\.\d+[\w.+-]*))$/.exec(ref);
+    if (m) found.set(`v${m[2]}`, m[1]);
+  }
+  const list = [];
+  for (const [tag, gitTag] of found) {
+    let at = null, own = version;
+    if (!known(tag)) {
+      if (gitTag) { // a tag can name the project's version while the plugin keeps its own
+        const o = await read("raw.githubusercontent.com", `/${repo}/refs/tags/${gitTag}/${p}`);
+        if (o.status !== 200 && o.status !== 404) throw new Error(`${repo}: ${p} at ${gitTag}: HTTP ${o.status}`);
+        own = o.status === 404 ? null : JSON.parse(o.body).version;
+      }
+      const c = await read("api.github.com", gitTag ? `/repos/${repo}/commits/${encodeURIComponent(gitTag)}`
+        : `/repos/${repo}/commits?per_page=1&path=${encodeURIComponent(p)}`);
+      if (c.status !== 200) throw new Error(`${repo}: the date of ${tag}: HTTP ${c.status}`);
+      const b = JSON.parse(c.body);
+      at = (Array.isArray(b) ? b[0] : b).commit.committer.date;
+    }
+    list.push({ tag_name: tag, published_at: at, plugin: { own_version: own },
+      html_url: gitTag ? `https://github.com/${repo}/tree/${gitTag}` : `https://github.com/${repo}/blob/HEAD/${p}` });
+  }
+  return list;
+}
+
 /** Markdown release notes → one plain paragraph, cut to NOTES_MAX. */
 function plainNotes(body) {
   let s = String(body || "")
@@ -147,7 +211,11 @@ function toldMemory(entry, toldAt, reason) {
     "this is something I was told, not something I said and not something I lived. " +
     `Why I was told (reason given by ${reason.by}): ${reason.why} ` +
     `Proposed level: ${reason.level} (a label only; it does not change how this memory is weighed, and I may change it).]`;
-  const text = `${name} ${entry.tag} was released on ${entry.published}` +
+  const text = entry.plugin && `v${entry.plugin.own_version}` !== entry.tag
+    ? `${name} was tagged ${entry.tag}, without being called a release; the change it marks is dated ${entry.published}. ` +
+      (entry.plugin.own_version ? `Its plugin had version ${entry.plugin.own_version} at that tag.` : "It had no plugin at that tag.")
+    : entry.plugin ? `The ${name} plugin, version ${entry.tag.slice(1)}, went out to people without being called a release; its change is dated ${entry.published}.`
+    : `${name} ${entry.tag} was released on ${entry.published}` +
     `${entry.name && entry.name !== entry.tag ? ` ("${entry.name}")` : ""}. ` +
     (entry.notes ? `From its release notes: ${entry.notes}` : "It was published without release notes.");
   return { label, text, url: entry.url };
@@ -200,7 +268,7 @@ function reasonMemory(entry, toldAt, r) {
     `Hash of the reason: ${r.sha256}. I may strike or correct it.]`;
   const why = `Why I was told: ${oneLine(r.why)} Changes it is based on: ${r.links.join(" , ")}`;
   const text = entry.fact_told
-    ? `The reason for ${entry.repo.split("/")[1]} ${entry.tag}, whose release I was told of at ${entry.fact_told}. ${why}`
+    ? `The reason for ${entry.repo.split("/")[1]} ${entry.tag}, which I was told of at ${entry.fact_told}. ${why}`
     : `${m.text} ${why}`;
   return { label, text, url: entry.url };
 }
@@ -221,6 +289,7 @@ function waitingEntry(repo, rel, queuedAt) {
     published: rel.published_at || rel.created_at || "an unknown date",
     url: rel.html_url || `https://github.com/${repo}/releases/tag/${rel.tag_name}`,
     notes: plainNotes(rel.body), queued_at: queuedAt,
+    ...(rel.plugin ? { plugin: rel.plugin } : {}),
   };
 }
 
@@ -305,6 +374,7 @@ async function main(argv, io = {}) {
   const out = io.out || ((s) => console.log(s));
   const err = io.err || ((s) => console.error(s));
   const fetch = io.fetchReleases || fetchReleases;
+  const fetchPlugins = io.fetchPluginVersions || fetchPluginVersions;
   const reasonFor = io.fetchReason || fetchReason;
   const notify = io.notify || runNotify;
   const now = io.now || (() => new Date());
@@ -350,6 +420,26 @@ async function main(argv, io = {}) {
       state.waiting[id] = queued[id];
       out(`waiting: ${id}`);
     }
+  }
+  // Plugin versions. What is already out when a repo is first watched is not queued.
+  if (!state.plugins_from) state.plugins_from = {};
+  const pluginRepos = (process.env.TOLD_PLUGIN_REPOS ?? DEFAULT_PLUGIN_REPOS.join(","))
+    .split(",").map((s) => s.trim()).filter((s) => /^[\w.-]+\/[\w.-]+$/.test(s));
+  for (const repo of pluginRepos) {
+    const first = !state.plugins_from[repo];
+    const known = (tag) => first || !!(state.seen[`${repo}@${tag}`] || state.waiting[`${repo}@${tag}`]);
+    let versions;
+    try { versions = await fetchPlugins(repo, known); }
+    catch (e) { err(`told-releases: ${e.message}`); failed++; continue; }
+    for (const v of versions) {
+      const id = `${repo}@${v.tag_name}`;
+      if (state.seen[id] || state.waiting[id]) continue;
+      if (first) { state.seen[id] = "before-window"; skippedOld++; continue; }
+      queued[id] = waitingEntry(repo, v, now().toISOString());
+      state.waiting[id] = queued[id];
+      out(`waiting: ${id} (plugin version)`);
+    }
+    if (first) state.plugins_from[repo] = now().toISOString();
   }
   // Releases that carry their own reason are told here; the rest keep waiting.
   const stopped = fs.existsSync(path.join(path.dirname(file), "told-releases.stop"));
@@ -400,4 +490,4 @@ if (require.main === module) {
     (e) => { console.error(`told-releases: ${e && e.message}`); process.exitCode = 1; });
 }
 
-module.exports = { main, toldMemory, factMemory, reasonMemory, waitingEntry, plainNotes, loadState, DEFAULT_REPOS, LEVELS };
+module.exports = { main, toldMemory, factMemory, reasonMemory, waitingEntry, plainNotes, loadState, fetchPluginVersions, DEFAULT_REPOS, LEVELS };

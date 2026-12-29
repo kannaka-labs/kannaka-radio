@@ -12,7 +12,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const vw = require(path.join(ROOT, 'server/voice-writeback'));
-const { main, toldMemory, waitingEntry, plainNotes } = require(path.join(ROOT, 'scripts/told-releases.js'));
+const { main, toldMemory, waitingEntry, plainNotes, fetchPluginVersions } = require(path.join(ROOT, 'scripts/told-releases.js'));
 
 let failed = 0;
 const realLog = console.log;
@@ -35,6 +35,7 @@ function reset() {
   calls = []; behaviour = 'ok';
   delete process.env.KANNAKA_VOICE_WRITEBACK; delete process.env.KANNAKA_READONLY;
   process.env.TOLD_RELEASES_REPOS = 'kannaka-labs/kannaka-memory';
+  process.env.TOLD_PLUGIN_REPOS = '';
   delete process.env.TOLD_RELEASES_SINCE; delete process.env.TOLD_RELEASES_NOTIFY_CMD;
 }
 const NOW = new Date('2026-11-15T03:00:00Z');
@@ -246,6 +247,58 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
 
   vw._reset();
   fs.rmSync(tmp, { recursive: true, force: true });
+  const PLUG = 'kannaka-labs/kannaka-radio';
+  const web = (version, tags, asked = [], atTag = '2.0.2') => async (host, p) => {
+    asked.push(p);
+    if (p.endsWith('/HEAD/.claude-plugin/plugin.json')) return version ? { status: 200, body: JSON.stringify({ version }) } : { status: 404, body: '' };
+    if (p.endsWith('/git/matching-refs/tags')) return { status: 200, body: JSON.stringify(tags.map((t) => ({ ref: `refs/tags/${t}` }))) };
+    if (p.includes('/refs/tags/')) return { status: 200, body: JSON.stringify({ version: atTag }) };
+    const c = { commit: { committer: { date: '2026-11-15T01:00:00Z' } } };
+    return { status: 200, body: JSON.stringify(p.includes('?') ? [c] : c) };
+  };
+
+  await run('plugin versions: tag and plugin.json of one version count once; other tags do not', async () => {
+    const asked = [];
+    const v = await fetchPluginVersions(PLUG, (t) => t === 'v2.0.0', web('2.0.1', ['plugin-v2.0.0', 'v2.0.1', 'v2', 'demo-v1.0.0'], asked));
+    assert.deepStrictEqual(v.map((x) => [x.tag_name, x.published_at]), [['v2.0.1', '2026-11-15T01:00:00Z'], ['v2.0.0', null]]);
+    assert.strictEqual(asked.length, 4); // the date and the plugin at the tag, only for the unknown one
+    await assert.rejects(fetchPluginVersions(PLUG, () => true, web(null, [])), /plugin\.json: HTTP 404/);
+    await assert.rejects(fetchPluginVersions(PLUG, () => true, web('soon', [])), /no readable version/);
+  });
+
+  await run('a plugin version: the first look queues nothing, a later one waits, then is told once', async () => {
+    reset(); process.env.TOLD_PLUGIN_REPOS = PLUG;
+    const f = path.join(tmp, 'plug.json');
+    let site = web('2.0.1', ['plugin-v2.0.0']);
+    const mk = (rels = []) => { const o = io(rels, f); o.io.fetchPluginVersions = (r, k) => fetchPluginVersions(r, k, site); return o; };
+    let o = mk(); assert.strictEqual(await main([], o.io), 0);
+    assert.deepStrictEqual([readState(f).waiting, calls.length], [{}, 0]);
+    site = web('2.0.2', ['plugin-v2.0.0']);
+    o = mk(); assert.strictEqual(await main([], o.io), 0);
+    assert.ok(readState(f).waiting[`${PLUG}@v2.0.2`].plugin); assert.strictEqual(o.notices.length, 1);
+    site = web('2.0.2', ['plugin-v2.0.0', 'v2.0.2']); // the tag comes later: still the same version
+    o = mk(); assert.strictEqual(await main(GIVE(`${PLUG}@v2.0.2`), o.io), 0);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(JSON.stringify(calls[0].args).includes('The kannaka-radio plugin, version 2.0.2, went out to people'));
+    o = mk(); assert.strictEqual(await main([], o.io), 0);
+    assert.deepStrictEqual([readState(f).waiting, calls.length], [{}, 1]);
+  });
+
+  await run('a tag that is not the plugin version is told as a tag, not as a plugin that went out', async () => {
+    const [, v] = await fetchPluginVersions(PLUG, () => false, web('0.2.3', ['v0.2.10'], [], '0.2.3'));
+    const t = toldMemory(waitingEntry(PLUG, v, 'x'), 'y', { by: 'N', why: 'w', level: 'low' }).text;
+    assert.ok(/^kannaka-radio was tagged v0\.2\.10, .* Its plugin had version 0\.2\.3 at that tag\.$/.test(t), t);
+    assert.ok(!/went out/.test(t));
+  });
+
+  await run('a plugin repo that cannot be read is a failure, and stays unwatched until it can', async () => {
+    reset(); process.env.TOLD_PLUGIN_REPOS = PLUG;
+    const f = path.join(tmp, 'plug2.json'), o = io([], f);
+    o.io.fetchPluginVersions = async () => { throw new Error('gone'); };
+    assert.strictEqual(await main([], o.io), 1);
+    assert.deepStrictEqual(readState(f).plugins_from, {});
+  });
+
   if (failed) { console.error(`${failed} told-releases test(s) failed`); process.exit(1); }
   realLog('told-releases: all passed');
 })();
