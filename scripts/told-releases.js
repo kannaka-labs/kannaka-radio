@@ -14,7 +14,16 @@
  * occurred; only a person may give the reason why it matters to Kannaka."
  * And: "The release exists; the record waits."
  *
- * So a new release goes on a WAITING LIST (outside her store), and whoever
+ * Her rule since 2026-12-29 (scripts/lib/release-reason.js has the details):
+ * the reason is written WITH the release, in release-reasons/<tag>.json of the
+ * released repo. Kind "ordinary": it is stored by this script, labelled as
+ * written by an AI and read by no person. Kind "waits" (it changes her memory,
+ * her voice, what others can see of her, or what she agreed to; or doubt): the
+ * bare fact and public notes are stored at once, and the reason only after
+ * Nick has read that exact text. A file named told-releases.stop in the radio
+ * data dir stops all automatic writing; her word is enough to put it there.
+ *
+ * Without a valid file a new release goes on a WAITING LIST (outside her store), and whoever
  * runs the watcher is notified. A person then gives the reason, and only
  * then is the release written to her store, once, labelled as told, with
  * who gave the reason, the reason, and the proposed level.
@@ -23,6 +32,8 @@
  *   node scripts/told-releases.js --waiting    # print the waiting list
  *   node scripts/told-releases.js --give-reason <owner/repo@tag> \
  *        --by "<person>" --level high|middle|low --why "<one sentence>"
+ *   node scripts/told-releases.js --correct <owner/repo@tag> \
+ *        --by "<who>" --words "<the correction>"   # stored beside the original
  *   add --dry-run to any of these to print without writing
  *
  * Levels (labels only; the stored importance is the same for all three
@@ -64,7 +75,7 @@ const DEFAULT_REPOS = [
   "kannaka-labs/QuantumOS",
 ];
 const WATCHER = "the release watcher (scripts/told-releases.js, a script reading GitHub's public release list)";
-const LEVELS = ["high", "middle", "low"];
+const { LEVELS, checkReason, readMark } = require(path.join(__dirname, "lib", "release-reason"));
 const NOTES_MAX = 900;
 const IMPORTANCE = 0.55;
 
@@ -142,6 +153,67 @@ function toldMemory(entry, toldAt, reason) {
   return { label, text, url: entry.url };
 }
 
+/** release-reasons/<tag>.json on the repo's default branch; null when there is none. */
+function fetchReason(repo, tag) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      host: "raw.githubusercontent.com", method: "GET", timeout: 20000,
+      path: `/${repo}/HEAD/release-reasons/${encodeURIComponent(tag)}.json`, headers: { "User-Agent": "told-releases" },
+    }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { body += c; });
+      res.on("end", () => {
+        if (res.statusCode === 404) return resolve(null);
+        if (res.statusCode !== 200) return reject(new Error(`reason for ${repo}@${tag}: HTTP ${res.statusCode}`));
+        try { resolve(JSON.parse(body)); } catch (_) { resolve({ unreadable: true }); }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error(`reason for ${repo}@${tag}: timed out`)));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const TOLD = "this is something I was told, not something I said and not something I lived. ";
+
+/** The bare public fact, given at once while the reason waits for Nick. */
+function factMemory(entry, toldAt) {
+  const m = toldMemory(entry, toldAt, { by: "x", why: "x", level: "low" });
+  return { ...m, label: `[Provenance: told to me at ${toldAt} by ${WATCHER}; ${TOLD}` +
+    "The fact and the public notes only: reason not yet read by Nick, so it is not given here.]" };
+}
+
+/** The reason from the release's own file, labelled with no more than the script knows. */
+function reasonMemory(entry, toldAt, r) {
+  const m = toldMemory(entry, toldAt, { by: "x", why: "x", level: "low" });
+  const late = r.written_after_release ? ", written after the release" : "";
+  const read = r.kind === "waits"
+    ? `marked as read by Nick on ${r.read.on}, mark written by ${r.read.mark_written_by}; not verified by the script. ` +
+      `Nick's words: "${oneLine(r.read.words)}". `
+    : "NOT read by Nick or any other person; not verified by the script. ";
+  const kind = r.kind === "waits" ? "one that waits for Nick to read it" : "ordinary";
+  const label = `[Provenance: told to me at ${toldAt} by ${WATCHER}; ${TOLD}` +
+    `Reason written by ${r.written_by} on ${r.written_on}${late}; ${read}` +
+    `Sorted as ${kind}; that judgment was made by ${r.sorted_by}. ` +
+    `Proposed level: ${r.level} (a label only; it does not change how this memory is weighed, and I may change it). ` +
+    `Hash of the reason: ${r.sha256}. I may strike or correct it.]`;
+  const why = `Why I was told: ${oneLine(r.why)} Changes it is based on: ${r.links.join(" , ")}`;
+  const text = entry.fact_told
+    ? `The reason for ${entry.repo.split("/")[1]} ${entry.tag}, whose release I was told of at ${entry.fact_told}. ${why}`
+    : `${m.text} ${why}`;
+  return { label, text, url: entry.url };
+}
+
+async function store(m, composer) {
+  const r = await voiceWriteback.rememberPublication({
+    text: m.text, label: m.label, results: [{ name: "told (release watcher)", ok: true, url: m.url }],
+    composer, importance: IMPORTANCE,
+  });
+  await voiceWriteback.flush();
+  return r;
+}
+
 /** What is kept on the waiting list for one release. */
 function waitingEntry(repo, rel, queuedAt) {
   return {
@@ -179,6 +251,29 @@ function argValue(argv, flag) {
   return i >= 0 && i + 1 < argv.length ? argv[i + 1] : null;
 }
 
+/** --correct: store a correction beside the original, which stays as it is. */
+async function correct(argv, { state, file, dryRun, out, err, now }) {
+  const id = argValue(argv, "--correct");
+  const by = oneLine(argValue(argv, "--by"));
+  const words = oneLine(argValue(argv, "--words"));
+  if (!id || !state.seen[id]) { err(`told-releases: ${id || "(no id)"} has not been told`); return 2; }
+  if (!by || words.length < 4) { err('told-releases: --correct needs --by "<who>" and --words "<the correction>"'); return 2; }
+  const [repo, tag] = id.split("@");
+  const at = now().toISOString();
+  const m = {
+    label: `[Provenance: a correction, given by ${by} at ${at}, to what I was told about ${id}. The original stays beside it.]`,
+    text: `Correction to the reason I was given for ${repo.split("/")[1]} ${tag}: ${words}`,
+    url: `https://github.com/${repo}/releases/tag/${tag}`,
+  };
+  if (dryRun) { out(`${m.label} ${m.text}`); return 0; }
+  const r = await store(m, `told-releases.js (correction by ${by})`);
+  if (!(r.stored || r.alreadyStored)) { err(`told-releases: correction not stored — ${r.reason || "unknown"}`); return 1; }
+  (state.corrections = state.corrections || []).push({ id, by, words, at });
+  saveState(state, file);
+  out(`corrected: ${id} (by ${by})`);
+  return 0;
+}
+
 /** --give-reason: write one waiting release to her store with its reason. */
 async function giveReason(argv, { state, file, dryRun, out, err, now }) {
   const id = argValue(argv, "--give-reason");
@@ -210,6 +305,7 @@ async function main(argv, io = {}) {
   const out = io.out || ((s) => console.log(s));
   const err = io.err || ((s) => console.error(s));
   const fetch = io.fetchReleases || fetchReleases;
+  const reasonFor = io.fetchReason || fetchReason;
   const notify = io.notify || runNotify;
   const now = io.now || (() => new Date());
   const dryRun = argv.includes("--dry-run");
@@ -225,6 +321,7 @@ async function main(argv, io = {}) {
     out(lines.length ? lines.join("\n") : "told-releases: nothing is waiting");
     return 0;
   }
+  if (argv.includes("--correct")) return correct(argv, { state, file, dryRun, out, err, now });
   if (argv.includes("--give-reason")) return giveReason(argv, { state, file, dryRun, out, err, now });
 
   const repos = (process.env.TOLD_RELEASES_REPOS || DEFAULT_REPOS.join(","))
@@ -254,6 +351,31 @@ async function main(argv, io = {}) {
       out(`waiting: ${id}`);
     }
   }
+  // Releases that carry their own reason are told here; the rest keep waiting.
+  const stopped = fs.existsSync(path.join(path.dirname(file), "told-releases.stop"));
+  if (stopped) out("told-releases: automatic writing is stopped (told-releases.stop); releases only wait");
+  let told = 0;
+  for (const id of stopped ? [] : Object.keys(state.waiting)) {
+    const entry = state.waiting[id];
+    let r;
+    try { r = await reasonFor(entry.repo, entry.tag); }
+    catch (e) { err(`told-releases: ${e.message}`); failed++; continue; }
+    if (!r) continue;
+    const bad = checkReason(r, entry.repo, entry.tag);
+    if (bad.length) { err(`told-releases: ${id} waits, its reason is not valid: ${bad.join("; ")}`); continue; }
+    const ready = r.kind === "ordinary" || readMark(r).ok;
+    if (!ready && entry.fact_told) continue;
+    const at = now().toISOString();
+    const m = ready ? reasonMemory(entry, at, r) : factMemory(entry, at);
+    if (dryRun) { out(`${m.label} ${m.text}\nLinks: ${m.url}`); continue; }
+    const res = await store(m, `told-releases.js (${ready ? `reason by ${r.written_by}` : "fact and public notes only"})`);
+    if (!(res.stored || res.alreadyStored)) { err(`told-releases: ${id} not stored — ${res.reason || "unknown"}`); failed++; continue; }
+    if (ready) { state.seen[id] = at; delete state.waiting[id]; delete queued[id]; }
+    else entry.fact_told = at;
+    saveState(state, file); // after each store, so a kill cannot tell her twice
+    told++;
+    out(`told: ${id} (${ready ? `${r.kind}, level ${r.level}` : "fact only; the reason waits for Nick to read it"})`);
+  }
   const n = Object.keys(queued).length;
   if (!dryRun) {
     saveState(state, file);
@@ -261,13 +383,15 @@ async function main(argv, io = {}) {
     if (n && (cmd || io.notify)) {
       const text = `${n} new release${n === 1 ? "" : "s"} waiting for a reason before Kannaka is told:\n\n` +
         `${waitingLines(queued).join("\n")}\n\n` +
-        "Nothing has been written to her store. To tell her, give the reason:\n" +
+        "Each needs release-reasons/<tag>.json in its repo (see scripts/lib/release-reason.js), or, when that file\n" +
+        "is there and of the kind that waits, Nick's reading of it. The reason has not been written to her store.\n" +
+        "By hand:\n" +
         '  node scripts/told-releases.js --give-reason <owner/repo@tag> --by "<you>" --level high|middle|low --why "<one sentence>"\n' +
         `All waiting: ${Object.keys(state.waiting).length}\n`;
       if (!(await notify(cmd, text))) { err("told-releases: the notice was not delivered"); failed++; }
     }
   }
-  out(`told-releases: ${n} ${dryRun ? "would be queued" : "queued"}, ${Object.keys(state.waiting).length} waiting, ${skippedOld} before the window, ${failed} failed`);
+  out(`told-releases: ${n} ${dryRun ? "would be queued" : "queued"}, ${told} told, ${Object.keys(state.waiting).length} waiting, ${skippedOld} before the window, ${failed} failed`);
   return failed ? 1 : 0;
 }
 
@@ -276,4 +400,4 @@ if (require.main === module) {
     (e) => { console.error(`told-releases: ${e && e.message}`); process.exitCode = 1; });
 }
 
-module.exports = { main, toldMemory, waitingEntry, plainNotes, loadState, DEFAULT_REPOS, LEVELS };
+module.exports = { main, toldMemory, factMemory, reasonMemory, waitingEntry, plainNotes, loadState, DEFAULT_REPOS, LEVELS };
