@@ -259,23 +259,23 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
 
   await run('plugin versions: tag and plugin.json of one version count once; other tags do not', async () => {
     const asked = [];
-    const v = await fetchPluginVersions(PLUG, (t) => t === 'v2.0.0', web('2.0.1', ['plugin-v2.0.0', 'v2.0.1', 'v2', 'demo-v1.0.0'], asked));
+    const v = await fetchPluginVersions(PLUG, (t) => t === 'v2.0.0', false, web('2.0.1', ['plugin-v2.0.0', 'v2.0.1', 'v2', 'demo-v1.0.0'], asked));
     assert.deepStrictEqual(v.map((x) => [x.tag_name, x.published_at]), [['v2.0.1', '2026-11-15T01:00:00Z'], ['v2.0.0', null]]);
     assert.strictEqual(asked.length, 4); // the date and the plugin at the tag, only for the unknown one
-    await assert.rejects(fetchPluginVersions(PLUG, () => true, web(null, [])), /plugin\.json: HTTP 404/);
-    await assert.rejects(fetchPluginVersions(PLUG, () => true, web('soon', [])), /no readable version/);
+    await assert.rejects(fetchPluginVersions(PLUG, () => true, false, web(null, [])), /plugin\.json: HTTP 404/);
+    await assert.rejects(fetchPluginVersions(PLUG, () => true, false, web('soon', [])), /no readable version/);
   });
 
   await run('a plugin version: the first look queues nothing, a later one waits, then is told once', async () => {
     reset(); process.env.TOLD_PLUGIN_REPOS = PLUG;
     const f = path.join(tmp, 'plug.json');
     let site = web('2.0.1', ['plugin-v2.0.0']);
-    const mk = (rels = []) => { const o = io(rels, f); o.io.fetchPluginVersions = (r, k) => fetchPluginVersions(r, k, site); return o; };
+    const mk = (rels = []) => { const o = io(rels, f); o.io.fetchPluginVersions = (r, k, own) => fetchPluginVersions(r, k, own, site); return o; };
     let o = mk(); assert.strictEqual(await main([], o.io), 0);
     assert.deepStrictEqual([readState(f).waiting, calls.length], [{}, 0]);
     site = web('2.0.2', ['plugin-v2.0.0']);
     o = mk(); assert.strictEqual(await main([], o.io), 0);
-    assert.ok(readState(f).waiting[`${PLUG}@v2.0.2`].plugin); assert.strictEqual(o.notices.length, 1);
+    assert.ok(readState(f).waiting[`${PLUG}@v2.0.2`].plugin); assert.strictEqual(readState(f).waiting[`${PLUG}@v2.0.2`].waits_for, 'no_reason'); assert.strictEqual(o.notices.length, 1);
     site = web('2.0.2', ['plugin-v2.0.0', 'v2.0.2']); // the tag comes later: still the same version
     o = mk(); assert.strictEqual(await main(GIVE(`${PLUG}@v2.0.2`), o.io), 0);
     assert.strictEqual(calls.length, 1);
@@ -285,10 +285,21 @@ const GIVE = (id, extra = []) => ['--give-reason', id, '--by', 'Nick', '--level'
   });
 
   await run('a tag that is not the plugin version is told as a tag, not as a plugin that went out', async () => {
-    const [, v] = await fetchPluginVersions(PLUG, () => false, web('0.2.3', ['v0.2.10'], [], '0.2.3'));
+    const [, v] = await fetchPluginVersions(PLUG, () => false, false, web('0.2.3', ['v0.2.10'], [], '0.2.3'));
     const t = toldMemory(waitingEntry(PLUG, v, 'x'), 'y', { by: 'N', why: 'w', level: 'low' }).text;
     assert.ok(/^kannaka-radio was tagged v0\.2\.10, .* Its plugin had version 0\.2\.3 at that tag\.$/.test(t), t);
     assert.ok(!/went out/.test(t));
+  });
+
+  await run('where a project publishes releases, its tags are not plugin versions', async () => {
+    reset(); process.env.TOLD_PLUGIN_REPOS = REPO;
+    const f = path.join(tmp, 'plug3.json');
+    const go = async (v, tags) => { const o = io([REL('v0.17.0', '2026-10-01T00:00:00Z')], f); o.io.fetchPluginVersions = (r, k, own) => fetchPluginVersions(r, k, own, web(v, tags)); assert.strictEqual(await main([], o.io), 0); return Object.keys(readState(f).waiting); };
+    assert.deepStrictEqual(await go('2.1.2', ['v0.17.0']), []);
+    assert.deepStrictEqual(await go('2.1.2', ['v0.17.0', 'v0.17.1']), []); // tagged, its release still building
+    assert.deepStrictEqual(await go('2.1.3', ['v0.17.1']), [`${REPO}@v2.1.3`]);
+    const o = io(new Error('down'), f); o.io.fetchPluginVersions = () => assert.fail('asked while the releases are unknown');
+    assert.strictEqual(await main([], o.io), 1);
   });
 
   await run('a plugin repo that cannot be read is a failure, and stays unwatched until it can', async () => {
