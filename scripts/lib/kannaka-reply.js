@@ -7,6 +7,7 @@
  */
 
 const { execFile } = require("child_process");
+const { execWithText } = require("../../server/lib/kannaka-stdin");
 
 const KANNAKA_BIN =
   process.env.KANNAKA_BIN || "/home/opc/kannaka-memory/target/release/kannaka";
@@ -14,9 +15,8 @@ const KANNAKA_BIN =
 /** Score text against Kannaka's HRM — returns the top recall similarity. */
 function scoreResonance(text) {
   return new Promise((resolve) => {
-    execFile(
-      KANNAKA_BIN,
-      ["recall", String(text), "--top-k", "1"],
+    execWithText(
+      KANNAKA_BIN, "recall", text, ["--top-k", "1"],
       { timeout: 60000, maxBuffer: 1024 * 1024, env: { ...process.env, KANNAKA_QUIET: "1" } },
       (err, stdout) => {
         if (err || !stdout) return resolve({ score: 0, content: null });

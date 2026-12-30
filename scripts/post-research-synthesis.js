@@ -15,6 +15,7 @@
 "use strict";
 
 const { execFile } = require("child_process");
+const { execWithText } = require("../server/lib/kannaka-stdin");
 const { OpenBotCityClient } = require("../server/openbotcity");
 const { isDeclined } = require("./lib/kannaka-reply");
 const voiceWriteback = require("../server/voice-writeback");
@@ -31,9 +32,12 @@ const dryRun = process.argv.includes("--dry-run");
 const tIdx = process.argv.indexOf("--topic");
 const topicArg = tIdx >= 0 ? process.argv[tIdx + 1] : null;
 
-function runKannaka(cliArgs, timeout = 90000) {
+/** `recallText`: what to search for, given on standard input (cliArgs is then recall and its flags). */
+function runKannaka(cliArgs, timeout = 90000, recallText = null) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, cliArgs, {
+    const run = recallText == null ? (o, cb) => execFile(KANNAKA_BIN, cliArgs, o, cb)
+      : (o, cb) => execWithText(KANNAKA_BIN, cliArgs[0], recallText, cliArgs.slice(1), o, cb);
+    run({
       timeout, maxBuffer: 2 * 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },
     }, (err, stdout) => {
@@ -79,7 +83,7 @@ async function main() {
   // Gather several grounded findings on the theme.
   // `kannaka recall` prints a JSON array by default and has no --json flag: passing it
   // exits 2 ("unknown flag"), which read here as "0 grounded findings" on every run.
-  const raw = await runKannaka(["recall", `research ${topic}`, "--top-k", "8"], 120000);
+  const raw = await runKannaka(["recall", "--top-k", "8"], 120000, `research ${topic}`);
   let results = [];
   try { results = raw ? JSON.parse(raw) : []; } catch { results = []; }
   const findings = results.map((r) => parseFinding(r.content || "")).filter(Boolean).slice(0, 5);

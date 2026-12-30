@@ -1772,8 +1772,8 @@ function reabsorbTopTrack() {
     .map(([e, c]) => `${e}×${c}`)
     .join(" ");
   const memo = `The room reacted to "${t.track}" today — ${t.count} reactions${emojiBreakdown ? ` (${emojiBreakdown})` : ""}. The crowd's signal returned a wave to me.`;
-  const { execFile } = require("child_process");
-  execFile(KANNAKA_BIN, ["remember", memo, "--importance", importance.toFixed(2)],
+  const { execWithText } = require("./lib/kannaka-stdin");
+  execWithText(KANNAKA_BIN, "remember", memo, ["--importance", importance.toFixed(2)],
     { timeout: 30000, env: { ...process.env, KANNAKA_QUIET: "1" } },
     (err) => {
       if (err) {

@@ -30,6 +30,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
+const { execWithText } = require("../server/lib/kannaka-stdin");
 const os = require("os");
 const { BlueskyClient, loadBlueskyCredentials } = require("../server/bluesky");
 const { isDeclined, cleanDraft, cleanDraftChecked, stripPreamble, publicTextDefect, gateReply, askFailure, skipWhy, tallySkip, tallyLine } = require("./lib/kannaka-reply");
@@ -162,7 +163,7 @@ function purgeOldState(state) {
 /** Run kannaka recall against the post text; return top similarity score. */
 function scoreResonance(text) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, ["recall", text, "--top-k", "1"], {
+    execWithText(KANNAKA_BIN, "recall", text, ["--top-k", "1"], {
       timeout: 60000,
       maxBuffer: 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },

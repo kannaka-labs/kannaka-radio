@@ -10,6 +10,7 @@
  */
 
 const { execFile } = require("child_process");
+const { execWithText } = require("./server/lib/kannaka-stdin");
 const path = require("path");
 
 const KANNAKA_BIN = process.env.KANNAKA_BIN || (
@@ -52,19 +53,30 @@ const CONSCIOUSNESS_CACHE_TTL = 30000; // 30 seconds
  */
 function runKannaka(args, timeout = DEFAULT_TIMEOUT) {
   return new Promise((resolve) => {
-    execFile(_bin, args, { timeout }, (err, stdout, stderr) => {
-      if (err) {
-        if (err.code === "ENOENT") {
-          console.warn("[memory-bridge] kannaka binary not found at:", _bin);
-        } else {
-          console.warn("[memory-bridge] Command failed:", args[0], err.message);
-        }
-        resolve(null);
-        return;
-      }
-      resolve(stdout.trim());
-    });
+    execFile(_bin, args, { timeout }, finished(args[0], resolve));
   });
+}
+
+/** `remember` or `recall` with its text on standard input, never on the command line. */
+function runKannakaText(verb, text, flags, timeout = DEFAULT_TIMEOUT) {
+  return new Promise((resolve) => {
+    execWithText(_bin, verb, text, flags, { timeout }, finished(verb, resolve), execFile);
+  });
+}
+
+function finished(verb, resolve) {
+  return (err, stdout) => {
+    if (err) {
+      if (err.code === "ENOENT") {
+        console.warn("[memory-bridge] kannaka binary not found at:", _bin);
+      } else {
+        console.warn("[memory-bridge] Command failed:", verb, err.message);
+      }
+      resolve(null);
+      return;
+    }
+    resolve(stdout.trim());
+  };
 }
 
 /**
@@ -107,12 +119,7 @@ async function storeTrackMemory(track, perception) {
     (perception.rms_energy || 0) * 0.5 + 0.5
   )).toFixed(2);
 
-  const stdout = await runKannaka([
-    "remember",
-    memoryText,
-    "--importance",
-    importance
-  ], REMEMBER_TIMEOUT);
+  const stdout = await runKannakaText("remember", memoryText, ["--importance", importance], REMEMBER_TIMEOUT);
 
   if (stdout !== null) {
     return { stored: true, text: memoryText, importance: parseFloat(importance) };
@@ -165,12 +172,7 @@ async function recallSimilarTracks(query, topK = 5) {
   // has no `--` marker to stop that. Refuse rather than run it.
   if (typeof query !== "string" || query.startsWith("-")) return null;
 
-  const stdout = await runKannaka([
-    "recall",
-    query,
-    "--top-k",
-    String(topK)
-  ]);
+  const stdout = await runKannakaText("recall", query, ["--top-k", String(topK)]);
 
   if (!stdout) return null;
 
@@ -219,12 +221,7 @@ async function triggerDream() {
  * @returns {Array|null} - Array of audio memories, or null
  */
 async function fetchDreams(limit = 20) {
-  const stdout = await runKannaka([
-    "recall",
-    "HEAR:",
-    "--top-k",
-    String(limit)
-  ]);
+  const stdout = await runKannakaText("recall", "HEAR:", ["--top-k", String(limit)]);
 
   if (!stdout) return null;
 
@@ -367,12 +364,7 @@ async function storeTrackWithConsciousness(track, perception, consciousnessState
     (perception.rms_energy || 0) * 0.5 + 0.5 + phiBoost
   )).toFixed(2);
 
-  const stdout = await runKannaka([
-    "remember",
-    memoryText,
-    "--importance",
-    importance
-  ], REMEMBER_TIMEOUT);
+  const stdout = await runKannakaText("remember", memoryText, ["--importance", importance], REMEMBER_TIMEOUT);
 
   if (stdout !== null) {
     return {

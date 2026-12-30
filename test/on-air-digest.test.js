@@ -39,7 +39,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'on-air-digest-'));
 let n = 0;
 function fresh(opts = {}) {
   vw._reset();
-  vw._setExecFile(fakeExecFile);
+  vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile));
   vw.configure({ bin: '/fake/kannaka' });
   calls = []; behaviour = 'ok'; logs.length = 0;
   delete process.env.KANNAKA_VOICE_WRITEBACK;
@@ -222,7 +222,7 @@ async function main() {
     assert.strictEqual(r1.stored, true);
     // The process died before it emptied its buffer: the next one finds the line again.
     fs.writeFileSync(file, JSON.stringify({ t: clock, text: 'Written once.', speaker: 'Kannaka (DJ)', composer: 'the station\'s voice pipeline' }) + '\n');
-    vw._reset(); vw._setExecFile(fakeExecFile); vw._setLedgerPath(ledger);
+    vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile)); vw._setLedgerPath(ledger);
     const d2 = new OnAirDigest({ file, now: () => clock });
     const r2 = await d2.flush('test');
     assert.strictEqual(r2.stored, false);
@@ -253,7 +253,7 @@ async function main() {
     fs.writeFileSync(ledger, JSON.stringify({ ...claim, pid: dead }) + '\n');
     assert.ok(fs.readFileSync(file, 'utf8').includes('Said just before the deploy.'), 'still on disk');
     // The restarted server.
-    vw._reset(); vw._setExecFile(fakeExecFile); vw.configure({ bin: '/fake/kannaka' }); vw._setLedgerPath(ledger);
+    vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile)); vw.configure({ bin: '/fake/kannaka' }); vw._setLedgerPath(ledger);
     behaviour = 'ok'; calls = [];
     const d2 = new OnAirDigest({ file, now: () => clock, flushEveryMs: 60 * 60 * 1000 });
     const r = await d2.flush('test');

@@ -30,7 +30,7 @@ function fakeExecFile(bin, args, opts, cb) {
 }
 let n = 0;
 function reset() {
-  vw._reset(); vw._setExecFile(fakeExecFile); vw.configure({ bin: '/fake/kannaka' });
+  vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile)); vw.configure({ bin: '/fake/kannaka' });
   vw._setLedgerPath(path.join(tmp, `ledger-${++n}.jsonl`));
   calls = []; behaviour = 'ok';
   delete process.env.KANNAKA_VOICE_WRITEBACK; delete process.env.KANNAKA_READONLY;

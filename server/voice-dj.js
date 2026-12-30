@@ -8,6 +8,7 @@ const path = require("path");
 const https = require("https");
 const http = require("http");
 const { execFile } = require("child_process");
+const { execWithText } = require("./lib/kannaka-stdin");
 const { HEAR_TIMEOUT_MS, logHearFailure } = require("./lib/hear");
 
 /** How long the DJ waits for a recalled memory before talking about something else. */
@@ -1067,9 +1068,8 @@ class VoiceDJ {
       let done = false;
       const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
       const timer = setTimeout(() => finish(null), waitMs);
-      execFile(
-        this._kannakabin,
-        ["recall", `research ${query}`, "--top-k", "8"],
+      execWithText(
+        this._kannakabin, "recall", `research ${query}`, ["--top-k", "8"],
         { timeout: HEAR_TIMEOUT_MS },
         (err, stdout) => {
           if (done) {

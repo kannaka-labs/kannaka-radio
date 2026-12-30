@@ -23,6 +23,9 @@
  *   --private          a private message: labelled so, text kept off the swarm bus
  *   --importance <x>   0..1 (default 0.50, voice-writeback's IMPORTANCE)
  *   --file <path>      read the text from a file instead of the arguments
+ *   --stdin-json       everything from standard input instead, as one JSON object
+ *                      {text, surface, url, composer, context, private, importance}:
+ *                      for words that must be on no command line and in no file
  *   --dry-run          print the memory that would be stored; store nothing
  *   --help             this text; runs nothing
  *
@@ -32,7 +35,8 @@
  * write-back; KANNAKA_VOICE_WRITEBACK=force overrides READONLY.
  *
  * Exit: 0 stored (or identical text already stored inside the window), 1 not
- * stored, 2 usage error.
+ * stored, 2 usage error, 3 not stored because the installed kannaka is too old
+ * to take text on standard input.
  */
 "use strict";
 
@@ -41,11 +45,11 @@ const path = require("path");
 const voiceWriteback = require(path.join(__dirname, "..", "server", "voice-writeback"));
 
 const USAGE = fs.readFileSync(__filename, "utf8").split("\n")
-  .slice(2, 34).map((l) => l.replace(/^ \* ?/, "")).join("\n");
+  .slice(2, 38).map((l) => l.replace(/^ \* ?/, "")).join("\n");
 
 function parseArgs(argv) {
   const o = { surfaces: [], urls: [], composer: null, context: null, private: false,
-    importance: null, file: null, dryRun: false, help: false, words: [] };
+    importance: null, file: null, stdinJson: false, dryRun: false, help: false, words: [] };
   const take = (i, name) => {
     if (i + 1 >= argv.length) throw new Error(`${name} needs a value`);
     return argv[i + 1];
@@ -63,6 +67,7 @@ function parseArgs(argv) {
         o.importance = v; break;
       }
       case "--file": o.file = take(i, a); i++; break;
+      case "--stdin-json": o.stdinJson = true; break;
       case "--private": o.private = true; break;
       case "--dry-run": o.dryRun = true; break;
       case "--help": case "-h": o.help = true; break;
@@ -75,8 +80,27 @@ function parseArgs(argv) {
 }
 
 /**
+ * The options from a JSON object on standard input. An error names the field,
+ * never what came: a JSON parser's own message quotes its input.
+ */
+function fromJson(raw, o) {
+  let r;
+  try { r = JSON.parse(raw); } catch (_) { throw new Error("standard input is not a JSON object"); }
+  if (!r || typeof r !== "object" || Array.isArray(r)) throw new Error("standard input is not a JSON object");
+  const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+  for (const k of ["text", "composer", "context"]) if (r[k] != null && typeof r[k] !== "string") throw new Error(`"${k}" must be a string`);
+  // Not split on commas: a surface here is a value, not something typed.
+  const strings = (k) => { const v = list(r[k]); if (v.some((x) => typeof x !== "string")) throw new Error(`"${k}" must be a string or a list of strings`); return v.map((x) => x.trim()).filter(Boolean); };
+  // A private message mistaken for a public one would be announced with its words.
+  if (r.private != null && typeof r.private !== "boolean") throw new Error('"private" must be true or false');
+  if (r.importance != null && !(typeof r.importance === "number" && r.importance >= 0 && r.importance <= 1)) throw new Error('"importance" must be a number from 0 to 1');
+  return { ...o, words: [r.text || ""], surfaces: strings("surface"), urls: strings("url"), composer: r.composer || null,
+    context: r.context || null, private: r.private === true, importance: r.importance == null ? null : r.importance };
+}
+
+/**
  * @param {string[]} argv
- * @param {{ out?: function, err?: function }} [io]
+ * @param {{ out?: function, err?: function, stdin?: function }} [io]
  * @returns {Promise<number>} the exit code
  */
 async function main(argv, io = {}) {
@@ -85,6 +109,12 @@ async function main(argv, io = {}) {
   let o;
   try { o = parseArgs(argv); } catch (e) { err(`remember-said: ${e.message}\n\n${USAGE}`); return 2; }
   if (o.help) { out(USAGE); return 0; }
+  if (o.stdinJson) {
+    if (o.words.length || o.file || o.surfaces.length || o.urls.length || o.composer || o.context || o.private || o.importance != null) {
+      err("remember-said: with --stdin-json everything comes from standard input"); return 2;
+    }
+    try { o = fromJson((io.stdin || (() => fs.readFileSync(0, "utf8")))(), o); } catch (e) { err(`remember-said: ${e.message}`); return 2; }
+  }
   let text = o.words.join(" ");
   if (o.file) {
     if (text) { err("remember-said: give the text OR --file, not both"); return 2; }
@@ -119,7 +149,7 @@ async function main(argv, io = {}) {
   // Only a COMPLETED store counts; "being stored by another process" is not.
   if (r.alreadyStored) { out(`already stored — ${r.reason}`); return 0; }
   err(`not stored — ${r.reason || "unknown"}`);
-  return 1;
+  return r.tooOld ? 3 : 1;
 }
 
 if (require.main === module) {

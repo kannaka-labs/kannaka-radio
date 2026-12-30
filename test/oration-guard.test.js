@@ -175,7 +175,7 @@ async function main() {
   await run('deliverNow is checked too, and the manual oration is remembered once', async () => {
     process.env.KANNAKA_VOICE_WRITEBACK = '1';
     const calls = [];
-    vw._reset(); vw._setExecFile((bin, args, opts, cb) => { calls.push(args); setImmediate(() => cb(null)); }); vw.configure({ bin: '/fake/kannaka' });
+    vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')((bin, args, opts, cb) => { calls.push(args); setImmediate(() => cb(null)); })); vw.configure({ bin: '/fake/kannaka' });
     const said = [];
     const { o } = oration([INVENTED[0], INVENTED[1]], said);
     assert.strictEqual(await o.deliverNow(), false, 'rejected twice: nothing aired');
