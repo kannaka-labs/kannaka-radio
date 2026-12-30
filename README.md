@@ -86,6 +86,14 @@ Live at <https://radio.ninja-portal.com>.
 
 ---
 
+### Copying this repository to another machine
+
+Kannaka's figure files (`workspace/models`, `*.glb`, `*.vrm` and the like) do not go along to a test or build machine without leave for that use. Make the copy with
+
+    git archive HEAD | ssh <host> 'mkdir -p <folder> && tar xf - -C <folder>'
+
+`.gitattributes` leaves those files out. `tar`, `scp`, `rsync`, `git clone` and `git bundle` take them along. An archive of a commit from before this rule needs `--worktree-attributes`. The album covers in `workspace/models/albums` stay behind too, so two checks in `test/words-only.test.js` fail in such a copy.
+
 ## Prediction Markets (GhostSignals)
 
 The radio hosts the constellation's prediction-market engine (ADR-0012): LMSR
