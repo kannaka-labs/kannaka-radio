@@ -41,7 +41,7 @@ const logs = [];
 const realLog = console.log;
 function reset() {
   vw._reset();
-  vw._setExecFile(fakeExecFile);
+  vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile));
   vw.configure({ bin: '/fake/kannaka' });
   calls = []; behaviour = 'ok'; held = []; logs.length = 0;
   delete process.env.KANNAKA_VOICE_WRITEBACK;
@@ -103,7 +103,7 @@ async function main() {
     await vw.flush(1000);
     platforms.bluesky = 'ok'; platforms.mastodon = 'ok';
     assert.strictEqual(calls.length, 0);
-    assert.ok(logs.some((l) => /not stored: "all failed" — no surface succeeded/.test(l)), logs.join('\n'));
+    assert.ok(logs.some((l) => /not stored: a text of 10 characters — no surface succeeded/.test(l)), logs.join('\n'));
   });
 
   await run('identical text inside the window is stored once', async () => {
@@ -132,7 +132,7 @@ async function main() {
     await broadcastPost({ text: 'off', composer: 'x' }, {});
     await vw.flush(1000);
     assert.strictEqual(calls.length, 0);
-    assert.ok(logs.some((l) => /not stored: "off" — disabled \(KANNAKA_VOICE_WRITEBACK=0\)/.test(l)));
+    assert.ok(logs.some((l) => /not stored: a text of 3 characters — disabled \(KANNAKA_VOICE_WRITEBACK=0\)/.test(l)));
   });
 
   await run('KANNAKA_READONLY=1 is respected, logged', async () => {
@@ -160,7 +160,7 @@ async function main() {
     const results = await broadcastPost({ text: 'spawn fails', composer: 'x' }, {});
     await vw.flush(1000);
     assert.strictEqual(results.filter((r) => r.ok).length, 2);
-    assert.ok(logs.some((l) => /not stored: "spawn fails" — spawn exploded/.test(l)));
+    assert.ok(logs.some((l) => /not stored: a text of 11 characters — spawn exploded/.test(l)));
   });
 
   await run('writeBack:false opts a caller out (it remembers the publication itself)', async () => {

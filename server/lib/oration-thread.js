@@ -34,6 +34,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
+const { execWithText } = require("./kannaka-stdin");
 
 const MARKER = "=== THREAD NOTE ===";
 const MARKER_RE = /^[ \t]*=+[ \t]*THREAD NOTE[ \t]*=+[ \t]*$/im;
@@ -141,7 +142,7 @@ function recallFromStore(kannakabin, query, { topK = 6, execFileImpl = execFile 
     if (!kannakabin || !query) return resolve([]);
     const env = { ...process.env, KANNAKA_READONLY: "1", KANNAKA_RECALL_OBSERVE: "0" };
     try {
-      execFileImpl(kannakabin, ["recall", query, "--top-k", String(topK)],
+      execWithText(kannakabin, "recall", query, ["--top-k", String(topK)],
         { timeout: RECALL_TIMEOUT_MS, env, maxBuffer: 4 * 1024 * 1024 },
         (err, stdout) => {
           if (err || !stdout) return resolve([]);
@@ -152,7 +153,7 @@ function recallFromStore(kannakabin, query, { topK = 6, execFileImpl = execFile 
               .filter((r) => r && typeof r.content === "string" && r.content.trim())
               .map((r) => ({ content: r.content.replace(/\s+/g, " ").trim().slice(0, 500), similarity: r.similarity || 0 })));
           } catch (_) { resolve([]); }
-        });
+        }, execFileImpl);
     } catch (_) { resolve([]); }
   });
 }

@@ -37,7 +37,7 @@ const logs = [];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-ledger-test-'));
 function reset() {
   vw._reset();
-  vw._setExecFile(fakeExecFile);
+  vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile));
   vw.configure({ bin: '/fake/kannaka' });
   calls = []; behaviour = 'ok'; logs.length = 0;
   for (const k of ['KANNAKA_VOICE_WRITEBACK', 'KANNAKA_READONLY', 'KANNAKA_VOICE_WRITEBACK_DEDUPE_MS', 'KANNAKA_VOICE_WRITEBACK_LEDGER']) delete process.env[k];
@@ -45,7 +45,7 @@ function reset() {
 // A second process: fresh in-process state, the same ledger file.
 function asAnotherProcess() {
   const ledger = vw.ledgerPath();
-  vw._reset(); vw._setExecFile(fakeExecFile); vw.configure({ bin: '/fake/kannaka' }); vw._setLedgerPath(ledger);
+  vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile)); vw.configure({ bin: '/fake/kannaka' }); vw._setLedgerPath(ledger);
 }
 const OK = [{ name: 'bluesky', ok: true }];
 
@@ -150,7 +150,7 @@ async function main() {
     const realSet = os.setPriority;
     os.setPriority = (pid, p) => { reniced.push([pid, p]); };
     try {
-      vw._setExecFile((bin, args, opts, cb) => { calls.push({ bin, args, opts }); setImmediate(() => cb(null, '', '')); return { pid: 4242 }; });
+      vw._setExecFile(require('./lib/text-on-stdin')((bin, args, opts, cb) => { calls.push({ bin, args, opts }); setImmediate(() => cb(null, '', '')); return { pid: 4242 }; }));
       await vw.rememberPublication({ text: 'gently', results: OK, composer: 'x', expires: '2026-12-07T18:00:00Z' });
       assert.deepStrictEqual(reniced, [[4242, 15]]);
       assert.deepStrictEqual(calls[0].args.slice(-2), ['--expires', '2026-12-07T18:00:00Z']);

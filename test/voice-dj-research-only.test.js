@@ -18,7 +18,7 @@ let nextStdout = '[]';
 let lastArgs = null;
 let lastOpts = null;
 let hang = false;
-cp.execFile = (bin, args, opts, cb) => { lastArgs = args; lastOpts = opts; if (hang) return { pid: 0 }; process.nextTick(() => cb(null, nextStdout, '')); return { pid: 0 }; };
+cp.execFile = require('./lib/text-on-stdin')((bin, args, opts, cb) => { lastArgs = args; lastOpts = opts; if (hang) return { pid: 0 }; process.nextTick(() => cb(null, nextStdout, '')); return { pid: 0 }; });
 
 const { VoiceDJ, onAirResearchLine } = require(path.join(__dirname, '..', 'server', 'voice-dj'));
 

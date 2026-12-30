@@ -15,6 +15,7 @@
 "use strict";
 
 const { execFile } = require("child_process");
+const { execWithText, howItFailed } = require("../server/lib/kannaka-stdin");
 const { OpenBotCityClient } = require("../server/openbotcity");
 const { isDeclined } = require("./lib/kannaka-reply");
 const voiceWriteback = require("../server/voice-writeback");
@@ -31,15 +32,18 @@ const dryRun = process.argv.includes("--dry-run");
 const tIdx = process.argv.indexOf("--topic");
 const topicArg = tIdx >= 0 ? process.argv[tIdx + 1] : null;
 
-function runKannaka(cliArgs, timeout = 90000) {
+/** `text`: what is asked or searched for, given on standard input; cliArgs is then the command and its flags. */
+function runKannaka(cliArgs, timeout = 90000, text = null) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, cliArgs, {
+    const run = text == null ? (o, cb) => execFile(KANNAKA_BIN, cliArgs, o, cb)
+      : (o, cb) => execWithText(KANNAKA_BIN, cliArgs[0], text, cliArgs.slice(1), o, cb);
+    run({
       timeout, maxBuffer: 2 * 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },
     }, (err, stdout) => {
       // Say WHY there is no output. A killed run used to read as "no grounding",
       // which hid a 144 s dispatch behind a 60 s timeout for days (2026-10-04).
-      if (err) console.error(`[synthesis] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : (err.message || err.code)}`);
+      if (err) console.error(`[synthesis] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : howItFailed(err)}`);
       resolve(err ? null : (stdout || "").trim());
     });
   });
@@ -79,7 +83,7 @@ async function main() {
   // Gather several grounded findings on the theme.
   // `kannaka recall` prints a JSON array by default and has no --json flag: passing it
   // exits 2 ("unknown flag"), which read here as "0 grounded findings" on every run.
-  const raw = await runKannaka(["recall", `research ${topic}`, "--top-k", "8"], 120000);
+  const raw = await runKannaka(["recall", "--top-k", "8"], 120000, `research ${topic}`);
   let results = [];
   try { results = raw ? JSON.parse(raw) : []; } catch { results = []; }
   const findings = results.map((r) => parseFinding(r.content || "")).filter(Boolean).slice(0, 5);
@@ -87,7 +91,7 @@ async function main() {
     console.error(`[synthesis] only ${findings.length} grounded finding(s) for "${topic}" — need ≥2; skipping`);
     process.exit(0);
   }
-  const state = await runKannaka(["dispatch", "--topic", topic, "--json"], 300000); // ~2.5 min on O1
+  const state = await runKannaka(["dispatch", "--json"], 300000, topic); // ~2.5 min on O1
   let st = {}; try { st = state ? JSON.parse(state) : {}; } catch { st = {}; }
 
   const corpus = findings.map((f, i) =>
@@ -109,7 +113,7 @@ async function main() {
     "Output the essay body only — no title line, no headings.",
   ].filter(Boolean).join("\n");
 
-  const body = await runKannaka(["ask", "--no-tools", "--quiet-tools", prompt], 600000);
+  const body = await runKannaka(["ask", "--no-tools", "--quiet-tools"], 600000, prompt);
   if (!body || body.length < 200) { console.error("[synthesis] compose too short — aborting"); process.exit(1); }
   if (isDeclined(body)) {
     if (!dryRun) confabGate.recordDeclined({ surface: "research", composer: COMPOSER, model: confabGate.askModel(), prompt, text: body, sourceText: corpus });
@@ -126,7 +130,7 @@ async function main() {
   }
 
   const titlePrompt = `Give a short evocative title (≤8 words, no quotes) for this field guide on "${topic}". Output ONLY the title.`;
-  let title = (await runKannaka(["ask", "--no-tools", "--quiet-tools", titlePrompt], 120000)) || `Field Guide: ${topic}`;
+  let title = (await runKannaka(["ask", "--no-tools", "--quiet-tools"], 120000, titlePrompt)) || `Field Guide: ${topic}`;
   title = title.split("\n")[0].replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, 120);
 
   const full = `${body}\n\n— Kannaka · grounded in ${findings.length} works on ${topic}`;

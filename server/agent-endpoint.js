@@ -22,7 +22,8 @@
 
 "use strict";
 
-const { spawn, execFile } = require("child_process");
+const { spawn } = require("child_process");
+const { execWithText, howItFailed } = require("./lib/kannaka-stdin");
 const path = require("path");
 
 const KANNAKA_BIN = process.env.KANNAKA_BIN ||
@@ -125,11 +126,10 @@ let _natsClient = null;
 function attachNatsClient(client) { _natsClient = client; }
 
 function inboxSend({ to, verb, args, from, wait }) {
-  const cli = [KANNAKA_BIN, "inbox", "send", to, verb];
+  const cli = ["send", to, verb];
   if (from) cli.push("--from", from);
-  for (const [k, v] of Object.entries(args || {})) {
-    cli.push("--arg", `${k}=${v}`);
-  }
+  // What the message says goes in on standard input, not on the command line.
+  const said = JSON.stringify(Object.fromEntries(Object.entries(args || {}).map(([k, v]) => [k, `${v}`])));
   // wait can be a number (seconds) or truthy boolean for default 30s
   if (wait) {
     cli.push("--wait");
@@ -139,8 +139,8 @@ function inboxSend({ to, verb, args, from, wait }) {
   // the timeout surfaces from kannaka, not from execFile.
   const baseMs = wait ? (typeof wait === "number" ? wait : 30) * 1000 + 5000 : 15000;
   return new Promise((resolve, reject) => {
-    execFile(cli[0], cli.slice(1), { timeout: baseMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err && err.code !== 2) return reject(new Error(stderr.trim() || err.message));
+    execWithText(KANNAKA_BIN, "inbox", said, cli, { timeout: baseMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err && (err.tooOld || err.code !== 2)) return reject(new Error(err.tooOld ? err.message : stderr.trim() || howItFailed(err)));
       // exit code 2 from `inbox send --wait` means "no reply within
       // timeout"; surface stderr as the response so the UI shows the
       // timeout message instead of failing.
@@ -286,4 +286,4 @@ async function handleAgentRequest(req, res, parsed) {
   return false;
 }
 
-module.exports = { handleAgentRequest, attachNatsClient };
+module.exports = { handleAgentRequest, attachNatsClient, inboxSend };
