@@ -34,7 +34,7 @@ function fakeExecFile(bin, args, opts, cb) {
   return { pid: 0 };
 }
 function reset() {
-  vw._reset(); vw._setExecFile(fakeExecFile); vw.configure({ bin: '/fake/kannaka' });
+  vw._reset(); vw._setExecFile(require('./lib/text-on-stdin')(fakeExecFile)); vw.configure({ bin: '/fake/kannaka' });
   calls = []; failOn = () => false;
   delete process.env.KANNAKA_VOICE_WRITEBACK; delete process.env.KANNAKA_READONLY;
 }

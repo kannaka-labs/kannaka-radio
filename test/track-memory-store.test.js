@@ -34,7 +34,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'track-mem-'));
 const LOG = path.join(dir, 'argv.ndjson');
 const STUB = path.join(dir, 'kannaka-stub');
 fs.writeFileSync(STUB, `#!/usr/bin/env node
-require('fs').appendFileSync(${JSON.stringify(LOG)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+const args = process.argv.slice(2);
+// The text comes on standard input: written down where the argument used to be.
+if (args[1] === '--stdin') args[1] = require('fs').readFileSync(0, 'utf8');
+require('fs').appendFileSync(${JSON.stringify(LOG)}, JSON.stringify(args) + '\\n');
 process.stdout.write('stored\\n');
 `);
 try { fs.chmodSync(STUB, 0o755); } catch { /* win32 */ }
@@ -144,7 +147,7 @@ const TRACK = { title: 'Wave Hall', album: 'Longship', file: 'Longship/01.mp3' }
   await test('`kannaka remember` runs under its own 60 s budget, not the 10 s default', () => {
     const B = fs.readFileSync(path.join(__dirname, '..', 'memory-bridge.js'), 'utf8');
     assert.ok(/const REMEMBER_TIMEOUT = 60000/.test(B), 'REMEMBER_TIMEOUT missing');
-    const remembers = B.match(/"remember",[\s\S]*?\],\s*REMEMBER_TIMEOUT\)/g) || [];
+    const remembers = B.match(/"remember", memoryText, \[[^\]]*\], REMEMBER_TIMEOUT\)/g) || [];
     assert.strictEqual(remembers.length, 2, `both remember calls must pass REMEMBER_TIMEOUT (found ${remembers.length})`);
   });
 

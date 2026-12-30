@@ -44,6 +44,7 @@ const path = require("path");
 const crypto = require("crypto");
 const childProcess = require("child_process");
 const publicationLedger = require("./lib/publication-ledger");
+const { execWithText } = require("./lib/kannaka-stdin");
 
 // Same resolution server/index.js uses for KANNAKA_BIN: the env var, else the
 // kannaka-memory checkout beside this repo.
@@ -63,7 +64,7 @@ const TEMPLATE_IMPORTANCE = 0.2;
 // connection, so it gets memory-bridge's REMEMBER_TIMEOUT budget.
 const REMEMBER_TIMEOUT_MS = 60000;
 // Long-form text is cut here. A 400–650-word oration runs ~2400–3900 chars,
-// so it fits whole; argv carries this easily on Windows and Linux.
+// so it fits whole. It goes to kannaka on standard input, never as an argument.
 const MAX_TEXT_CHARS = 6000;
 const MAX_LINKS = 6;
 const DEFAULT_DEDUPE_MS = 6 * 60 * 60 * 1000;
@@ -408,7 +409,9 @@ function ledgerCatchAll(p) {
 }
 
 function _remember(p) {
-  const preview = JSON.stringify(normalize(p.text).slice(0, 60));
+  // How long it was, not how it began: a private message and a room's talk pass
+  // through here too, and this line lands in whatever log the caller keeps.
+  const preview = `a text of ${normalize(p.text).length} characters`;
   const why = skipReason(p);
   if (why) {
     log(`not stored: ${preview} — ${why}`);
@@ -447,7 +450,7 @@ function _remember(p) {
   // (kannaka-memory remember_events.rs, RememberLevel::default_for("cli")).
   // A private message stays private: ids only on the bus.
   if (p.private) env.KANNAKA_EVENTS_REMEMBER = "ids";
-  const args = ["remember", memory, "--importance", importance.toFixed(2)];
+  const args = ["--importance", importance.toFixed(2)];
   if (typeof p.expires === "string" && p.expires) args.push("--expires", p.expires);
   const run = () => new Promise((resolve) => {
     const claim = claimLedger(key);
@@ -459,20 +462,22 @@ function _remember(p) {
     }
     const release = () => { forget(); releaseLedger(key); };
     try {
-      const child = _execFile(bin, args, { timeout: REMEMBER_TIMEOUT_MS, env },
+      const child = execWithText(bin, "remember", memory, args, { timeout: REMEMBER_TIMEOUT_MS, env },
         (err) => {
           if (err) {
             release();
-            const reason = err.code === "ENOENT" ? `kannaka binary not found at ${bin}` : `kannaka remember failed: ${err.code || err.message}`;
+            const reason = err.code === "ENOENT" ? `kannaka binary not found at ${bin}`
+              : err.tooOld ? err.message
+              : `kannaka remember failed: ${err.code || (err.killed ? `stopped after ${REMEMBER_TIMEOUT_MS / 1000} s` : err.signal || "no exit code")}`;
             log(`not stored: ${preview} — ${reason}`);
-            resolve({ stored: false, reason, memory });
+            resolve({ stored: false, reason, memory, tooOld: !!err.tooOld });
             return;
           }
           mine.stored = true;
           markStored(key);
           log(`stored: ${preview} (${ok.map((r) => r.name).join(", ")}; composed by ${p.composer || "?"})`);
           resolve({ stored: true, memory });
-        });
+        }, _execFile);
       lowerPriority(child);
     } catch (e) {
       release();

@@ -8,6 +8,7 @@ const path = require("path");
 const https = require("https");
 const http = require("http");
 const { execFile } = require("child_process");
+const { execWithText, execAsk, howItFailed } = require("./lib/kannaka-stdin");
 const { HEAR_TIMEOUT_MS, logHearFailure } = require("./lib/hear");
 
 /** How long the DJ waits for a recalled memory before talking about something else. */
@@ -1067,9 +1068,8 @@ class VoiceDJ {
       let done = false;
       const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
       const timer = setTimeout(() => finish(null), waitMs);
-      execFile(
-        this._kannakabin,
-        ["recall", `research ${query}`, "--top-k", "8"],
+      execWithText(
+        this._kannakabin, "recall", `research ${query}`, ["--top-k", "8"],
         { timeout: HEAR_TIMEOUT_MS },
         (err, stdout) => {
           if (done) {
@@ -1538,9 +1538,6 @@ class VoiceDJ {
       // --recall-query: decouples memory surfacing from the prompt so every
       // call probes a different region of the field (fights repetitive output).
       // --session is incompatible with --no-tools; we intentionally omit it.
-      const args = ['ask', '--no-tools', '--quiet-tools'];
-      if (recallQuery) args.push('--recall-query', recallQuery);
-      args.push(prompt);
       // Per-track DJ intros are high-volume (~12/hour) and don't need an
       // LLM — the existing template-only fallback is instant, on-brand,
       // and free. Default behavior: skip the ask call entirely, return
@@ -1570,21 +1567,21 @@ class VoiceDJ {
         KANNAKA_LLM_MODEL:    process.env.KANNAKA_DJ_LLM_MODEL    || (djProvider === 'ollama' ? 'qwen2.5:0.5b' : ''),
         KANNAKA_LLM_BASE_URL: process.env.KANNAKA_DJ_LLM_BASE_URL || (djProvider === 'ollama' ? 'http://localhost:11434' : ''),
       };
-      const child = execFile(this._kannakabin, args, {
+      const child = execAsk(this._kannakabin, prompt, ['--no-tools', '--quiet-tools'], {
         timeout: timeoutMs,
         maxBuffer: 1024 * 1024,
         env: djEnv,
       }, (err, stdout) => {
         if (err) {
           // ETIMEDOUT/exit-code errors — fall through to template.
-          console.log(`   [dj-llm] ask failed (${err.code || err.message}), falling back to template`);
+          console.log(`   [dj-llm] ask failed (${howItFailed(err)}), falling back to template`);
           return resolve(null);
         }
         const text = (stdout || '').trim();
         if (!text) return resolve(null);
         // Strip surrounding quotes if the model wrapped its reply.
         resolve(text.replace(/^["'](.*)["']$/s, '$1').trim());
-      });
+      }, { recallQuery: recallQuery || null });
       child.on('error', () => resolve(null));
     });
   }

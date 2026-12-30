@@ -141,7 +141,7 @@ function get(handler, url) {
       out === null && execCalls.length === 0, `out=${JSON.stringify(out)} execs=${JSON.stringify(execCalls)}`);
     execCalls.length = 0;
     await realBridge.recallSimilarTracks('Wave Hall', 5);
-    test('(control) an ordinary query does reach exec', execCalls.length === 1 && execCalls[0][0] === 'recall' && execCalls[0][1] === 'Wave Hall',
+    test('(control) an ordinary query does reach exec', execCalls.length === 1 && execCalls[0][0] === 'recall' && execCalls[0][1] === '--stdin' && !execCalls[0].includes('Wave Hall'),
       JSON.stringify(execCalls));
   }
 

@@ -16,6 +16,7 @@
 
 const path = require("path");
 const { execFile } = require("child_process");
+const { execWithText, howItFailed } = require("../server/lib/kannaka-stdin");
 const { broadcastPost, getEnabledBroadcasters } = require("../server/broadcasters");
 const voiceWriteback = require("../server/voice-writeback");
 const confabGate = require("../server/lib/confab-gate");
@@ -33,15 +34,18 @@ voiceWriteback.configure({ bin: KANNAKA_BIN });
 const RADIO_URL = process.env.RADIO_PUBLIC_URL || "https://radio.ninja-portal.com";
 const dryRun = process.argv.includes("--dry-run");
 
-function runKannaka(cliArgs, timeout = 60000) {
+/** `text`: what is asked or searched for, given on standard input; cliArgs is then the command and its flags. */
+function runKannaka(cliArgs, timeout = 60000, text = null) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, cliArgs, {
+    const run = text == null ? (o, cb) => execFile(KANNAKA_BIN, cliArgs, o, cb)
+      : (o, cb) => execWithText(KANNAKA_BIN, cliArgs[0], text, cliArgs.slice(1), o, cb);
+    run({
       timeout, maxBuffer: 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },
     }, (err, stdout) => {
       // Say WHY there is no output. A killed run used to read as "no grounding",
       // which hid a 144 s dispatch behind a 60 s timeout for days (2026-10-04).
-      if (err) console.error(`[city-research] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : (err.message || err.code)}`);
+      if (err) console.error(`[city-research] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : howItFailed(err)}`);
       resolve(err ? null : (stdout || "").trim());
     });
   });
@@ -79,7 +83,7 @@ async function main() {
     "conversation is circling — something answerable from the scholarly record.",
     "Output ONLY a 3-7 word search query. No quotes, no preamble.",
   ].join("\n");
-  const topic = cleanQuery(await runKannaka(["ask", "--no-tools", "--quiet-tools", topicPrompt], 300000));
+  const topic = cleanQuery(await runKannaka(["ask", "--no-tools", "--quiet-tools"], 300000, topicPrompt));
   if (!topic) {
     console.error("[city-research] could not distil a topic — skipping");
     process.exit(0);
@@ -88,12 +92,12 @@ async function main() {
 
   // 3. Ground it: ingest real literature (dedupe-safe).
   if (!dryRun) {
-    const ing = await runKannaka(["research", topic, "--limit", "5", "--since", "2010", "--ingest"], 120000);
+    const ing = await runKannaka(["research", "--limit", "5", "--since", "2010", "--ingest"], 120000, topic);
     console.log(`[city-research] ${ing ? ing.split("\n").pop() : "ingest skipped"}`);
   }
 
   // 4. Grounded finding on that topic.
-  const dispatchRaw = await runKannaka(["dispatch", "--topic", topic, "--json"], 300000); // ~2.5 min on O1
+  const dispatchRaw = await runKannaka(["dispatch", "--json"], 300000, topic); // ~2.5 min on O1
   let d = null;
   try { d = dispatchRaw ? JSON.parse(dispatchRaw) : null; } catch { d = null; }
   if (!d || !d.title) {
@@ -117,7 +121,7 @@ async function main() {
     "first person, a gift back to the conversation, not a lecture. No hashtags.",
     "Output ONLY the post text.",
   ].filter(Boolean).join("\n");
-  let draft = await runKannaka(["ask", "--no-tools", "--quiet-tools", prompt], 300000);
+  let draft = await runKannaka(["ask", "--no-tools", "--quiet-tools"], 300000, prompt);
   if (draft) draft = stripPreamble(draft);
   // A refusal is not a post: eight "I don't have that paper in my record"
   // replies went out from this cron before the check (#431 covered only the

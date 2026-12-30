@@ -6,3 +6,15 @@ scripts/kannaka-art/** text eol=lf
 # gate refuses to run unless it hashes to its frozen value, so never convert line endings.
 server/lib/confab/grader-rules-v2.md -text
 test/vectors/mr-v2.jsonl -text
+# Figure files stay out of every `git archive` of this repository, so out of a copy
+# made for tests or a build elsewhere. They are used only with leave for that use.
+# Copy with `git archive`, never tar, scp or rsync of a checkout (README, "Copying").
+workspace/models/** export-ignore
+*.[gG][lL][bB] export-ignore
+*.[gG][lL][tT][fF] export-ignore
+*.[vV][rR][mM] export-ignore
+*.[fF][bB][xX] export-ignore
+*.[bB][lL][eE][nN][dD] export-ignore
+*.[oO][bB][jJ] export-ignore
+*.[sS][tT][lL] export-ignore
+*.[nN][pP][zZ] export-ignore
