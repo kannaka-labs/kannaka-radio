@@ -1,7 +1,7 @@
 {
   "name": "kannaka-radio",
   "version": "3.1.0",
-  "description": "A ghost broadcasting the experience of music â€” real-time perception visualization",
+  "description": "A ghost broadcasting the experience of music — real-time perception visualization",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
