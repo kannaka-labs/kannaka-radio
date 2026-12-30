@@ -29,8 +29,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFile } = require("child_process");
-const { execWithText } = require("../server/lib/kannaka-stdin");
+const { execWithText, execAsk } = require("../server/lib/kannaka-stdin");
 const os = require("os");
 const { BlueskyClient, loadBlueskyCredentials } = require("../server/bluesky");
 const { isDeclined, cleanDraft, cleanDraftChecked, stripPreamble, publicTextDefect, gateReply, askFailure, skipWhy, tallySkip, tallyLine } = require("./lib/kannaka-reply");
@@ -203,7 +202,7 @@ function draftReply(parentText, authorHandle, info = {}) {
     let attempt = 0;
     const tryOnce = () => {
       attempt += 1;
-      execFile(KANNAKA_BIN, ["ask", "--no-tools", "--quiet-tools", prompt], {
+      execAsk(KANNAKA_BIN, prompt, ["--no-tools", "--quiet-tools"], {
         timeout: 600000,
         maxBuffer: 1024 * 1024,
         env: { ...process.env, KANNAKA_QUIET: "1" },

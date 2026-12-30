@@ -27,9 +27,9 @@ const row = { argv: proc('cmdline', process.argv.join('\\0')), environ: proc('en
 const mode = process.env.FAKE_MODE || '';
 if (mode !== 'deaf') row.stdin = fs.readFileSync(0, 'utf8');
 fs.appendFileSync(${JSON.stringify(SEEN)}, JSON.stringify(row) + '\\n');
-if (mode === 'old') { console.error(process.argv[2] + ': unknown flag: --stdin\\nUsage: kannaka'); process.exit(2); }
+if (mode === 'old') { console.error(process.argv[2] === '--stdin' ? "error: unexpected argument '--stdin' found" : process.argv[2] + ': unknown flag: --stdin\\nUsage: kannaka'); process.exit(2); }
 if (mode === 'deaf') process.exit(1);
-console.log(process.argv[2] === 'recall' ? '[]' : '6d0f8a52-0000-4000-8000-000000000000');
+console.log(process.argv[2] === 'recall' ? '[]' : mode === 'answer' ? 'The quay is quiet at noon and the boats are in, one by one.' : '6d0f8a52-0000-4000-8000-000000000000');
 `, { mode: 0o755 });
 const seen = () => (fs.existsSync(SEEN) ? fs.readFileSync(SEEN, 'utf8').trim().split('\n').map(JSON.parse) : []);
 
@@ -111,9 +111,65 @@ async function main() {
     for (const r of rows) assert.ok(r.stdin.includes(WORD) && !r.argv.includes(WORD) && !r.environ.includes(WORD), r.argv);
   });
 
-  await run('no source gives remember or recall its text as an argument', () => {
+  // Every way the radio asks, with what each hands to kannaka.
+  const { execAsk, execWithText, _reset } = require(path.join(ROOT, 'server/lib/kannaka-stdin'));
+  const { PeaceOration } = require(path.join(ROOT, 'server/peace-oration'));
+  const helpers = require(path.join(ROOT, 'server/lib/scheduler-helpers'));
+  const { inboxSend } = require(path.join(ROOT, 'server/agent-endpoint'));
+  const call = (f, ...a) => new Promise((ok) => f(...a, (err, stdout) => ok({ err, stdout })));
+  const asks = {
+    'the composers': () => helpers.composeViaKannakaAsk(BIN, TEXT, { retries: 0 }),
+    'the showcase': () => PeaceOration.prototype._askWithRetry.call({ _kannakabin: BIN }, TEXT, { attempts: 1, minLen: 1, recallQuery: WORD }),
+    'the DJ': () => { process.env.KANNAKA_DJ_LLM_PROVIDER = 'x'; const { VoiceDJ } = require(path.join(ROOT, 'server/voice-dj')); return VoiceDJ.prototype._askKannaka.call({ _kannakabin: BIN }, TEXT, 10000, WORD); },
+    'a reply loop': () => require(path.join(ROOT, 'scripts/lib/kannaka-reply')).draftReply(TEXT, 'peer', 'mastodon'),
+    'the Bluesky loop': () => require(path.join(ROOT, 'scripts/bluesky-reply-loop')).draftReply(TEXT, 'peer'),
+    'a message to an agent': () => inboxSend({ to: 'peer', verb: 'say', args: { text: TEXT }, from: 'radio' }),
+    research: () => call(execWithText, BIN, 'research', TEXT, ['--limit', '5'], {}),
+    dispatch: () => call(execWithText, BIN, 'dispatch', TEXT, ['--json'], {}),
+  };
+  const logged = async (fn) => {
+    const lines = []; const real = {};
+    for (const k of ['log', 'error', 'warn']) { real[k] = console[k]; console[k] = (...a) => lines.push(a.join(' ')); }
+    let result;
+    try { result = await fn(); } catch (e) { result = e.message; } finally { Object.assign(console, real); }
+    return { log: lines.join('\n'), result };
+  };
+
+  await run('every ask, and every other command that takes text', async () => {
+    process.env.FAKE_MODE = 'answer';
+    for (const [name, ask] of Object.entries(asks)) {
+      fs.rmSync(SEEN, { force: true });
+      const { log } = await logged(ask);
+      const rows = seen();
+      assert.strictEqual(rows.length, 1, `${name}: started ${rows.length}\n${log}`);
+      assert.ok(rows[0].stdin.includes(WORD), `${name}: the text did not arrive`);
+      assert.ok(!rows[0].argv.includes(WORD) && !rows[0].environ.includes(WORD), `${name}: ${rows[0].argv}`);
+      assert.ok(!log.includes(WORD), `${name} logged: ${log}`);
+    }
+    fs.rmSync(SEEN, { force: true });
+    await call((cb) => execAsk(BIN, TEXT, ['--no-tools'], {}, cb, { recallQuery: WORD }));
+    assert.deepStrictEqual(JSON.parse(seen()[0].stdin), { text: TEXT, recall_query: WORD });
+    assert.ok(seen()[0].argv.includes('ask\0--stdin-json\0--no-tools'));
+  });
+
+  for (const mode of ['old', 'deaf']) {
+    await run(`every ask of a kannaka that ${mode === 'old' ? 'is too old' : 'fails'}: no second try with the text shown, and it is not logged`, async () => {
+      process.env.FAKE_MODE = mode;
+      for (const [name, ask] of Object.entries(asks)) {
+        fs.rmSync(SEEN, { force: true });
+        _reset();
+        const { log, result } = await logged(ask);
+        for (const r of seen()) assert.ok(!r.argv.includes(WORD), `${name}: ${r.argv}`);
+        assert.ok(!log.includes(WORD) && !String(result).includes(WORD) && !String((result && result.err) || '').includes(WORD), `${name}: ${log} ${result}`);
+        if (mode === 'old') assert.strictEqual(log.split('too old to take text').length, 2, `${name}: ${log}`);
+      }
+    });
+  }
+  delete process.env.FAKE_MODE;
+
+  await run('no source gives a command its text as an argument', () => {
     const files = ['memory-bridge.js', ...['server', 'server/lib', 'scripts', 'scripts/lib'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f}`))];
-    const bad = files.filter((f) => /\[\s*["'](remember|recall)["']\s*,(?!\s*"--)/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const bad = files.filter((f) => /\[\s*["'](remember|recall|ask|research)["']\s*,(?!\s*["']--)|["']--(topic|recall-query|arg)["']\s*,|--quiet-tools["']\s*,\s*\w/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
     assert.deepStrictEqual(bad, []);
   });
 

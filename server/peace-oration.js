@@ -17,7 +17,7 @@
 const wordsOnly = require("./lib/words-only");
 const fs = require("fs");
 const path = require("path");
-const { execFile } = require("child_process");
+const { execAsk, howItFailed } = require("./lib/kannaka-stdin");
 const { broadcastPost, getEnabledBroadcasters } = require("./broadcasters");
 const { OpenBotCityClient } = require("./openbotcity");
 const { pick, composeViaAnthropicDirect, loadState, saveState } = require("./lib/scheduler-helpers");
@@ -450,8 +450,7 @@ class PeaceOration {
     const given = [`The album is called "${albumName}".`, albumTheme || "", trackList].join("\n");
     let showcaseGate = null;
     const attempt = (n, extra) => {
-      const args = ["ask", "--no-tools", "--quiet-tools", "--recall-query", recallQuery, extra ? `${prompt}\n\n${extra}` : prompt];
-      return this._askWithRetry(args, { attempts: 3, label: "showcase", minLen: 200 }).then((text) => {
+      return this._askWithRetry(extra ? `${prompt}\n\n${extra}` : prompt, { recallQuery, attempts: 3, label: "showcase", minLen: 200 }).then((text) => {
         if (!text) return null;
         const check = checkDraft({ surface: "showcase", text, given, attempt: n,
           composer: "kannaka ask via album showcase (peace-oration.js showcaseAlbum)",
@@ -898,21 +897,21 @@ class PeaceOration {
   // 503 unavailable, network blips). Each attempt has its own 10-min exec window;
   // we wait between attempts on retryable errors. Returns null only when all
   // attempts exhaust or a non-retryable error fires.
-  _askWithRetry(args, opts = {}) {
+  _askWithRetry(prompt, opts = {}) {
     const attempts = Math.max(1, opts.attempts || 3);
     const label = opts.label || "ask";
     const minLen = opts.minLen || 200;
     return new Promise((resolve) => {
       const tryOnce = (n) => {
         let stderrBuf = "";
-        const child = execFile(this._kannakabin, args, {
+        const child = execAsk(this._kannakabin, prompt, ["--no-tools", "--quiet-tools"], {
           timeout: 600000,
           maxBuffer: 4 * 1024 * 1024,
           env: { ...process.env, KANNAKA_QUIET: "1" },
         }, (err, stdout, stderr) => {
           stderrBuf = stderr || "";
           if (err) {
-            const blob = `${err.message || ""}\n${stderrBuf}\n${stdout || ""}`;
+            const blob = `${howItFailed(err)}\n${stderrBuf}\n${stdout || ""}`;
             const retryable = /overloaded_error|"status":\s*5\d\d|API error \(5\d\d\)|API error \(429\)|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(blob);
             const remaining = attempts - n;
             if (retryable && remaining > 0) {
@@ -931,7 +930,7 @@ class PeaceOration {
           const text = (stdout || "").trim();
           if (!text || text.length < minLen) { resolve(null); return; }
           resolve(text.replace(/^["'](.*)["|']$/s, "$1").trim());
-        });
+        }, { recallQuery: opts.recallQuery });
         child.on("error", () => resolve(null));
       };
       tryOnce(1);

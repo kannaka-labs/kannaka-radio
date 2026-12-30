@@ -14,7 +14,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFile } = require("child_process");
+const { execAsk } = require("../server/lib/kannaka-stdin");
 const { broadcastPost, getEnabledBroadcasters } = require("../server/broadcasters");
 const voiceWriteback = require("../server/voice-writeback");
 const confabGate = require("../server/lib/confab-gate");
@@ -62,7 +62,7 @@ async function main() {
   ].filter(Boolean).join("\n");
 
   const draft = await new Promise((resolve) => {
-    execFile(KANNAKA_BIN, ["ask", "--no-tools", "--quiet-tools", prompt], {
+    execAsk(KANNAKA_BIN, prompt, ["--no-tools", "--quiet-tools"], {
       timeout: 600000,
       maxBuffer: 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },

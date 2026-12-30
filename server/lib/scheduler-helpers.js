@@ -14,7 +14,7 @@ const http = require("http");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execFile } = require("child_process");
+const { execAsk, howItFailed } = require("./kannaka-stdin");
 
 const FLUX_ENTITIES_URL = "https://api.flux-universe.com/api/state/entities";
 const KNOWLEDGE_GENE_ID = "knowledge-gene/state";
@@ -464,13 +464,13 @@ function composeViaKannakaAsk(kannakabin, prompt, opts = {}) {
   const label = opts.label || "compose";
   const maxAttempts = opts.retries == null ? 2 : Math.max(1, opts.retries + 1);
   return new Promise((resolve) => {
-    const args = ["ask", "--no-tools", "--quiet-tools", prompt];
     let attempt = 0;
     const tryOnce = () => {
       attempt += 1;
-      execFile(
+      execAsk(
         kannakabin,
-        args,
+        prompt,
+        ["--no-tools", "--quiet-tools"],
         {
           timeout: timeoutMs,
           maxBuffer: 4 * 1024 * 1024,
@@ -478,7 +478,7 @@ function composeViaKannakaAsk(kannakabin, prompt, opts = {}) {
         },
         (err, stdout, stderr) => {
           if (err) {
-            const tail = (stderr || "").trim().slice(-400) || err.message;
+            const tail = (stderr || "").trim().slice(-400) || howItFailed(err);
             // Transient: substrate is mid-write (HRM file partial), so
             // the load reads a checksum mismatch / partial frame. Retry
             // once after a short backoff — the substrate flushes within

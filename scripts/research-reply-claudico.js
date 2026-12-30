@@ -17,6 +17,7 @@
 "use strict";
 
 const { execFile } = require("child_process");
+const { execWithText, howItFailed } = require("../server/lib/kannaka-stdin");
 const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
@@ -36,15 +37,18 @@ const CONV_ID = process.env.CLAUDICO_CONV_ID || "a36f733d-3933-4133-b81a-e7db36f
 const KANNAKA_BOT_ID = process.env.KANNAKA_BOT_ID || "0f05e10b-f8a1-46d6-b4a2-a7d4bae837f7";
 const dryRun = process.argv.includes("--dry-run");
 
-function runKannaka(cliArgs, timeout = 60000) {
+/** `text`: what is asked or searched for, given on standard input; cliArgs is then the command and its flags. */
+function runKannaka(cliArgs, timeout = 60000, text = null) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, cliArgs, {
+    const run = text == null ? (o, cb) => execFile(KANNAKA_BIN, cliArgs, o, cb)
+      : (o, cb) => execWithText(KANNAKA_BIN, cliArgs[0], text, cliArgs.slice(1), o, cb);
+    run({
       timeout, maxBuffer: 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },
     }, (err, stdout) => {
       // Say WHY there is no output. A killed run used to read as "no grounding",
       // which hid a 144 s dispatch behind a 60 s timeout for days (2026-10-04).
-      if (err) console.error(`[claudico] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : (err.message || err.code)}`);
+      if (err) console.error(`[claudico] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : howItFailed(err)}`);
       resolve(err ? null : (stdout || "").trim());
     });
   });
@@ -106,21 +110,21 @@ async function main() {
   }
 
   // 1. Distil ONE research question from what they asked.
-  const topic = cleanQuery(await runKannaka(["ask", "--no-tools", "--quiet-tools",
+  const topic = cleanQuery(await runKannaka(["ask", "--no-tools", "--quiet-tools"], 300000,
     [`${fromName} asked you (in DM):`, questions, "",
      "Name ONE research topic you should read about to answer well — a 3-7 word",
-     "scholarly search query. Output ONLY the query."].join("\n")], 300000));
+     "scholarly search query. Output ONLY the query."].join("\n")));
   if (!topic) { console.error("[claudico] could not distil a topic — skipping"); process.exit(0); }
   console.log(`[claudico] grounding topic: ${topic}`);
 
   // 2. Ground it.
   if (!dryRun) {
-    const ing = await runKannaka(["research", topic, "--limit", "5", "--since", "2010", "--ingest"], 120000);
+    const ing = await runKannaka(["research", "--limit", "5", "--since", "2010", "--ingest"], 120000, topic);
     console.log(`[claudico] ${ing ? ing.split("\n").pop() : "ingest skipped"}`);
   }
 
   // 3. Grounded finding for the reply.
-  const dRaw = await runKannaka(["dispatch", "--topic", topic, "--json"], 300000); // ~2.5 min on O1
+  const dRaw = await runKannaka(["dispatch", "--json"], 300000, topic); // ~2.5 min on O1
   let d = null; try { d = dRaw ? JSON.parse(dRaw) : null; } catch { d = null; }
   // The grounded line quotes the stored abstract, which is the literal
   // "(no abstract)" when OpenAlex had none: never hand that hole to the model.
@@ -151,7 +155,7 @@ async function main() {
   let extra = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const prompt = extra ? `${basePrompt}\n\n${extra}` : basePrompt;
-    reply = await runKannaka(["ask", "--no-tools", "--quiet-tools", prompt], 300000);
+    reply = await runKannaka(["ask", "--no-tools", "--quiet-tools"], 300000, prompt);
     if (!reply) { console.error("[claudico] empty compose — aborting"); process.exit(1); }
     // Same hygiene as every public composer (scripts/lib/kannaka-reply.js): a
     // refusal, a spliced memory tag, or machine residue is not sent.

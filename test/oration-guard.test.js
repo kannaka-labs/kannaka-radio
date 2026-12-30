@@ -205,7 +205,7 @@ async function main() {
     const { o } = oration([], said);
     const asks = [];
     let drafts = [INVENTED[0], CLEAN];
-    o._askWithRetry = async (args) => { asks.push(args[args.length - 1]); return drafts.shift() || null; };
+    o._askWithRetry = async (prompt) => { asks.push(prompt); return drafts.shift() || null; };
     o._say = (text) => { said.push(text); return true; };
     const r = await o.showcaseAlbum('Field Guide', 'interference', ['One', 'Two']);
     assert.strictEqual(r.ok, true);

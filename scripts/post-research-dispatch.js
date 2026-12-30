@@ -20,6 +20,7 @@
 
 const path = require("path");
 const { execFile } = require("child_process");
+const { execWithText, howItFailed } = require("../server/lib/kannaka-stdin");
 const { broadcastPost, getEnabledBroadcasters } = require("../server/broadcasters");
 const voiceWriteback = require("../server/voice-writeback");
 const confabGate = require("../server/lib/confab-gate");
@@ -46,16 +47,19 @@ const dryRun = args.includes("--dry-run");
 const topicIdx = args.indexOf("--topic");
 const topic = topicIdx >= 0 ? args[topicIdx + 1] : null;
 
-function runKannaka(cliArgs, timeout = 60000) {
+/** `text`: what is asked or searched for, given on standard input; cliArgs is then the command and its flags. */
+function runKannaka(cliArgs, timeout = 60000, text = null) {
   return new Promise((resolve) => {
-    execFile(KANNAKA_BIN, cliArgs, {
+    const run = text == null ? (o, cb) => execFile(KANNAKA_BIN, cliArgs, o, cb)
+      : (o, cb) => execWithText(KANNAKA_BIN, cliArgs[0], text, cliArgs.slice(1), o, cb);
+    run({
       timeout,
       maxBuffer: 1024 * 1024,
       env: { ...process.env, KANNAKA_QUIET: "1" },
     }, (err, stdout) => {
       // Say WHY there is no output. A killed run used to read as "no grounding",
       // which hid a 144 s dispatch behind a 60 s timeout for days (2026-10-04).
-      if (err) console.error(`[research-dispatch] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : (err.message || err.code)}`);
+      if (err) console.error(`[research-dispatch] kannaka ${cliArgs[0]} failed: ${err.killed ? `timed out after ${timeout / 1000} s` : howItFailed(err)}`);
       resolve(err ? null : (stdout || "").trim());
     });
   });
@@ -69,9 +73,7 @@ async function main() {
   }
 
   // 1. Grounded finding from the HRM (the keystone primitive).
-  const dispatchArgs = ["dispatch", "--json"];
-  if (topic) dispatchArgs.push("--topic", topic);
-  const raw = await runKannaka(dispatchArgs, DISPATCH_TIMEOUT_MS);
+  const raw = await runKannaka(["dispatch", "--json"], DISPATCH_TIMEOUT_MS, topic || null);
   if (raw === null) {
     // The dispatch itself failed (timeout or error, logged above). That is not
     // "no grounding", and a cron that reports it as a skip hides the fault.
@@ -112,7 +114,7 @@ async function main() {
     "Output ONLY the post text — no quotes, no headings.",
   ].filter(Boolean).join("\n");
 
-  let draft = await runKannaka(["ask", "--no-tools", "--quiet-tools", prompt], 600000);
+  let draft = await runKannaka(["ask", "--no-tools", "--quiet-tools"], 600000, prompt);
   if (draft) draft = stripPreamble(draft);
   // A refusal ("I don't have that paper in my record...") is not a post; ten
   // of them went out as research dispatches before this check.

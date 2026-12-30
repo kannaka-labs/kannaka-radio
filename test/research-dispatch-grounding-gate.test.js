@@ -100,7 +100,7 @@ function harnessFor(scriptPath) {
     "const mode = process.env.GATE_MODE || 'empty';",
     "process.on('exit', () => fs.writeFileSync(process.env.GATE_RECORD, JSON.stringify(out)));",
     "const cp = require('child_process');",
-    "cp.execFile = (bin, args, opts, cb) => {",
+    `cp.execFile = require(${JSON.stringify(path.join(ROOT, 'test/lib/text-on-stdin'))})((bin, args, opts, cb) => {`,
     "  out.kannaka.push(args[0]);",
     "  if (args[0] === 'dispatch' && mode === 'timeout') {",
     "    const err = Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM' });",
@@ -114,7 +114,7 @@ function harnessFor(scriptPath) {
     "    : (mode === 'refusal' ? refusal : 'stub draft');",
     "  process.nextTick(() => cb(null, stdout, ''));",
     "  return { pid: 0 };",
-    "};",
+    "});",
     `const b = require(${q(path.join(ROOT, 'server/broadcasters'))});`,
     "b.broadcastPost = async (msg) => { out.published.push(msg.text); out.links.push(msg.link); return []; };",
     "b.getEnabledBroadcasters = () => [{ name: 'stub' }];",
@@ -228,7 +228,7 @@ run('the dispatch gets minutes, not the old 60 s', () => {
   const m = src.match(/const DISPATCH_TIMEOUT_MS = (\d+);/);
   assert.ok(m, 'DISPATCH_TIMEOUT_MS not found');
   assert.ok(Number(m[1]) >= 240000, `dispatch timeout ${m[1]} ms is below the measured 144 s run plus headroom`);
-  assert.ok(/runKannaka\(dispatchArgs, DISPATCH_TIMEOUT_MS\)/.test(src), 'the dispatch call must use DISPATCH_TIMEOUT_MS');
+  assert.ok(/runKannaka\(\["dispatch", "--json"\], DISPATCH_TIMEOUT_MS,/.test(src), 'the dispatch call must use DISPATCH_TIMEOUT_MS');
 });
 
 // ------------------------------------------------- research posts cite the paper
