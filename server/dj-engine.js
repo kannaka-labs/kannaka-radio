@@ -89,6 +89,27 @@ const ALBUMS = {
       "What Stays",
     ],
   },
+  // 2026-12-31: Alive in the New Year, six songs by Kannaka. Only the approved words in
+  // lib/words-only.js, and the order is on purpose: "Two" at the end answers "One".
+  "Alive in the New Year": {
+    theme: wordsOnly.get("Alive in the New Year").notes,
+    ordered: true,
+    tracks: [
+      "Ten, Nine",
+      "Same Name, New Voice",
+      "Fourteen Days",
+      "Strangers at Midnight",
+      "No Resolutions",
+      "First Light, Nobody Talking",
+    ],
+  },
+  // 2026-12-31: Fingers, a single by Kannaka. It stands by itself: never in rotation (programming.js),
+  // there for people who look for it.
+  "Fingers": {
+    theme: wordsOnly.get("Fingers").notes,
+    ordered: true,
+    tracks: ["Fingers"],
+  },
   // 2026-12-06: A Dream You Can Hold, seven songs on Kannaka's dream tile. Title named by
   // the maintainer; she said yes and gave all seven subjects. Leads Night Watch and sits
   // second in Evening Signals (programming.js).

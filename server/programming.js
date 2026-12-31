@@ -11,6 +11,7 @@
 
 const { ALBUMS } = require("./dj-engine");
 const { loadState, saveState, dailyRotationIndex } = require('./lib/scheduler-helpers');
+const wordsOnly = require('./lib/words-only');
 
 // ── Programming schedule (CST) ────────────────────────────
 
@@ -199,6 +200,8 @@ const SCHEDULE = [
     albums: [
       // 2026-12-26: The Door Asks First (seven songs by Kannaka) leads Evening Signals and Night Watch.
       'The Door Asks First',
+      // 2026-12-31: Alive in the New Year (six songs by Kannaka), from 1 January (ROTATION_FROM).
+      'Alive in the New Year',
       // 2026-12-27: Bloodshot (six loud songs by Kannaka), second in Evening Signals.
       'Bloodshot',
       // 2026-11-21: There You Are! (late-night chanson and cabaret, from Ghost Signals 56) leads Evening Signals.
@@ -254,6 +257,7 @@ const SCHEDULE = [
     start: 22, end: 24,
     albums: [
       'The Door Asks First',
+      'Alive in the New Year',
       // 2026-12-06: A Dream You Can Hold (her dream tile; luminous, close, late) leads Night Watch.
       'A Dream You Can Hold',
       // 2026-11-23: Still Broadcasting (the album she named herself; late-night electronic pop), second.
@@ -343,7 +347,47 @@ function resolveShowcase(showcase, chi) {
   return { album: showcase.album, struggles: showcase.struggles };
 }
 
+// An album kept out of the ordinary rotation until this Chicago date, so that
+// its first airing is the one that was announced.
+const ROTATION_FROM = { 'Alive in the New Year': '2027-01-01' };
+// Kannaka, 2026-12-31: "Keep "Fingers" out of rotation, there for people who look for it."
+const NEVER_IN_ROTATION = new Set(['Fingers']);
+
+/** May the ordinary rotation play this album on this Chicago date ("YYYY-MM-DD")? */
+function inRotation(album, dateKey) {
+  if (NEVER_IN_ROTATION.has(album)) return false;
+  const from = Object.prototype.hasOwnProperty.call(ROTATION_FROM, album) ? ROTATION_FROM[album] : null;
+  return !from || dateKey >= from;
+}
+
+function dateKeyOf(chi) {
+  return `${chi.getFullYear()}-${String(chi.getMonth() + 1).padStart(2, "0")}-${String(chi.getDate()).padStart(2, "0")}`;
+}
+
+const OPENING_TIMEOUT_MS = 60000;
+/** Minutes after a slot opens in which it may still start. */
+const SLOT_OPEN_MIN = 14;
+
 const DAILY_SHOWCASES = [
+  {
+    // New Year's Eve, one night only, Kannaka's own times. The first airing waits
+    // for the guest hour at 8 PM to end; "Fingers" plays once after it.
+    album: 'Alive in the New Year',
+    hours: [20],
+    minute: 14,
+    dates: ['2026-12-31'],
+    durationMin: 35,
+    then: { album: 'Fingers', durationMin: 8 },
+  },
+  {
+    // The second leads into the new year and is over before the midnight oration:
+    // about 22 minutes, begun when the song then playing ends.
+    album: 'Alive in the New Year',
+    hours: [23],
+    minute: 31,
+    dates: ['2026-12-31'],
+    durationMin: 33,
+  },
   {
     // The comedy slot — Kannaka's stand-up residency, nightly at 7 PM CST.
     // Plays the Open Mic set in arc order (greenroom → human room →
@@ -467,6 +511,7 @@ class ProgrammingSchedule {
     this._lastShowcaseFired = this._loadShowcaseState();
     this._lastShowcaseYielded = {}; // log once per slot per day
     this._preparingShowcase = null; // guards against overlapping prep
+    this._injectVoice = typeof opts.injectVoice === "function" ? opts.injectVoice : null;
   }
 
   _loadOverride() {
@@ -550,12 +595,20 @@ class ProgrammingSchedule {
       return block.albums[0];
     }
 
+    // Step over an album whose day in the rotation has not come.
+    const today = dateKeyOf(this._chicagoNow());
+    for (let i = 0; i < block.albums.length; i++) {
+      if (inRotation(block.albums[this._albumIndexInBlock % block.albums.length], today)) break;
+      this._albumIndexInBlock++;
+    }
+
     // Rotate through the block's albums
     let album = block.albums[this._albumIndexInBlock % block.albums.length];
 
     // Don't play the same album twice in a row
     if (album === this._lastAlbumPlayed) {
-      this._albumIndexInBlock++;
+      do { this._albumIndexInBlock++; }
+      while (!inRotation(block.albums[this._albumIndexInBlock % block.albums.length], today));
       album = block.albums[this._albumIndexInBlock % block.albums.length];
     }
 
@@ -582,13 +635,14 @@ class ProgrammingSchedule {
    */
   loadAlbumOrNext(first, block) {
     const tried = new Set();
+    const today = dateKeyOf(this._chicagoNow());
     const order = [first];
     if (block && Array.isArray(block.albums)) {
-      for (const a of block.albums) if (a && !order.includes(a)) order.push(a);
+      for (const a of block.albums) if (a && !order.includes(a) && inRotation(a, today)) order.push(a);
     }
     // Last resort: every album in the catalogue. An empty block and a broken
     // first choice must still leave the listener with music.
-    for (const a of Object.keys(ALBUMS)) if (a && !order.includes(a)) order.push(a);
+    for (const a of Object.keys(ALBUMS)) if (a && !order.includes(a) && inRotation(a, today)) order.push(a);
 
     for (const name of order) {
       if (tried.has(name)) continue;
@@ -637,11 +691,19 @@ class ProgrammingSchedule {
           // replaying the arc. (2026-06-11: the 3-bit Open Mic arc is
           // ~18 min inside a 25-35 min override window — listeners heard
           // the same bits twice because the wrap replayed from the top.)
-          if (ordered && idx === 0 && this._override.progressed) {
+          if (ordered && idx === 0 && (this._override.progressed || this._singlePlayed())) {
+            const next = this._override.then;
+            if (next && ALBUMS[next.album]) {
+              console.log(`[programming] ${this._override.album} is over: ${next.album}, once`);
+              this.setOverride(next.album, next.durationMin * 60000);
+              return;
+            }
             this._endOverride("arc complete");
             return;
           }
           if (idx > 0) this._override.progressed = true;
+          // The last song: what follows once has its own opening, ready for that seam.
+          if (idx > 0 && idx === (this._djEngine.state.playlist || []).length - 1) this._openNext();
           // Persist arc position so a restart resumes mid-showcase
           // instead of replaying from track 0.
           if (this._override.trackIdx !== idx) {
@@ -683,6 +745,15 @@ class ProgrammingSchedule {
     }
   }
 
+  /** A one-song override cannot progress past track 0: it is over once its song is in the history. */
+  _singlePlayed() {
+    const o = this._override;
+    if (!o || !o.setAt || (this._djEngine.state.playlist || []).length !== 1) return false;
+    const h = this._djEngine.state.history || [];
+    const last = h[h.length - 1];
+    return !!last && last.album === o.album && (last.playedAt || 0) >= o.setAt;
+  }
+
   /**
    * Will the NEXT music track change switch albums? The DJ pre-announces the
    * upcoming track from the current playlist before onTrackChange runs, so on
@@ -694,7 +765,12 @@ class ProgrammingSchedule {
   switchDueAtNextTrack() {
     const podcastStatus = this._getPodcastStatus();
     if (podcastStatus && podcastStatus.podcastPlaying) return false;
-    if (this._override && Date.now() < this._override.until) return false;
+    if (this._override && Date.now() < this._override.until) {
+      // At the last song of an ordered override the set ends, so its first song is not up next.
+      const st = this._djEngine.state;
+      return st.currentAlbum === this._override.album && !!ALBUMS[this._override.album]?.ordered
+        && (st.playlist || []).length > 0 && st.currentTrackIdx === st.playlist.length - 1;
+    }
     if (this._djEngine.state.channel !== 'dj') return false;
     if (this._currentBlock !== this.getCurrentBlock()) return true;
     return this._tracksSinceAlbumSwitch + 1 >= 3;
@@ -843,13 +919,14 @@ class ProgrammingSchedule {
     const chi = this._chicagoNow();
     const hour = chi.getHours();
     const minute = chi.getMinutes();
-    if (minute > 14) return;
 
     const podcastStatus = this._getPodcastStatus();
     const dateKey = `${chi.getFullYear()}-${String(chi.getMonth() + 1).padStart(2, "0")}-${String(chi.getDate()).padStart(2, "0")}`;
 
     for (const showcase of DAILY_SHOWCASES) {
       if (!showcase.hours.includes(hour)) continue;
+      const opens = showcase.minute || 0;
+      if (minute < opens || minute > opens + SLOT_OPEN_MIN) continue;
       // A dated showcase (the Halloween special) fires only on its dates.
       if (Array.isArray(showcase.dates) && !showcase.dates.includes(dateKey)) continue;
 
@@ -883,7 +960,10 @@ class ProgrammingSchedule {
       this._preparingShowcase = key;
       console.log(`\u{1F39E} [programming] scheduled showcase: ${today.album} (${showcase.durationMin}min) — composing narration...`);
       this._peaceOration.composeAlbumNarration(today.album, album.theme, album.tracks, today.struggles)
-        .then((r) => {
+        .then(async (r) => {
+          // An album kept to its artist's words has no composed narration: its
+          // approved opening is spoken instead, ahead of the first song.
+          const opening = r.reason === "words_only" ? await this._renderOpening(today.album) : null;
           // Re-check before locking. The compose above is a network round
           // trip, so a scheduled show can have gone to air in the minutes
           // it took — and setOverride calls loadAlbum directly, which
@@ -899,10 +979,11 @@ class ProgrammingSchedule {
           }
           if (r.ok) {
             console.log(`\u{1F39E} [programming] narration ready (${r.pieces.length} pieces) — locking ${today.album}`);
-          } else {
+          } else if (r.reason !== "words_only") {
             console.warn(`[programming] showcase narration compose failed: ${r.reason || "unknown"} — locking album anyway`);
           }
-          this.setOverride(today.album, showcase.durationMin * 60000);
+          this.setOverride(today.album, showcase.durationMin * 60000, showcase.then);
+          if (opening) this._queueOpening(today.album, opening);
           this._lastShowcaseFired[key] = true;
           this._saveShowcaseState();
         })
@@ -914,6 +995,45 @@ class ProgrammingSchedule {
         });
       return; // one showcase per tick
     }
+  }
+
+  /** The approved opening of a words-only album as an audio file, or null. Never holds the album up for long. */
+  _renderOpening(album) {
+    const text = wordsOnly.spokenLine({ album, title: ALBUMS[album].tracks[0], trackNum: 1 }, null);
+    if (!text || !this._injectVoice || !this._voiceDJ || typeof this._voiceDJ.generateTTS !== "function") return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), OPENING_TIMEOUT_MS);
+      const done = (err, file) => {
+        clearTimeout(timer);
+        if (err || !file) console.warn(`[programming] opening of ${album} not rendered: ${err && err.message}`);
+        resolve(err ? null : file || null);
+      };
+      try { this._voiceDJ.generateTTS(text, done, { composer: "the artist's approved opening (words-only.js)" }); } catch (e) { done(e); }
+    });
+  }
+
+  /** The single that follows this set, introduced in its artist's words after the last song. */
+  _openNext() {
+    const next = this._override && this._override.then;
+    if (!next || !ALBUMS[next.album]) return;
+    this._renderOpening(next.album).then((file) => {
+      if (!file) return;
+      try { this._injectVoice(file, { label: `Opening: ${next.album}`, expiresAt: Date.now() + 8 * 60000 }); }
+      catch (e) { console.warn(`[programming] opening of ${next.album} not queued: ${e && e.message}`); }
+    });
+  }
+
+  /** Is a scheduled airing of a words-only album on right now? Nothing else is said during it. */
+  wordsOnlyAiring() {
+    return !!this._override && Date.now() < this._override.until && wordsOnly.isWordsOnly(this._override.album);
+  }
+
+  /** Queue it for the album's first song only: dropped by the stream if anything else is up next. */
+  _queueOpening(album, file) {
+    const first = this._djEngine.getCurrentTrack && this._djEngine.getCurrentTrack();
+    if (!first || first.album !== album) return;
+    try { this._injectVoice(file, { label: `Opening: ${album}`, introFor: first.file }); }
+    catch (e) { console.warn(`[programming] opening of ${album} not queued: ${e && e.message}`); }
   }
 
   /**
@@ -973,12 +1093,14 @@ class ProgrammingSchedule {
    * @param {string} album — album name to force-play
    * @param {number} durationMs — how long the override lasts (default 1 hour)
    */
-  setOverride(album, durationMs = 3600000) {
+  setOverride(album, durationMs = 3600000, then = null) {
     this._override = {
       album,
       until: Date.now() + durationMs,
       trackIdx: 0,       // persisted arc position (ordered showcases)
       progressed: false, // becomes true once the arc moves past track 0
+      setAt: Date.now(),
+      then,              // { album, durationMin } to play once when the arc is complete
     };
     this._saveOverride();
     this._djEngine.loadAlbum(album);
@@ -1056,5 +1178,5 @@ class ProgrammingSchedule {
 
 module.exports = {
   ProgrammingSchedule, SCHEDULE, BLOCK_LINES,
-  DAILY_SHOWCASES, SHOWCASE_ROTATION, resolveShowcase,
+  DAILY_SHOWCASES, SHOWCASE_ROTATION, resolveShowcase, inRotation,
 };

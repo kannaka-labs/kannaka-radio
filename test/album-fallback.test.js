@@ -13,7 +13,7 @@
  */
 
 const assert = require('node:assert');
-const { ProgrammingSchedule } = require('../server/programming');
+const { ProgrammingSchedule, inRotation } = require('../server/programming');
 const { ALBUMS } = require('../server/dj-engine');
 
 let failures = 0;
@@ -41,7 +41,9 @@ function programming(engine) {
   return p;
 }
 
-const CATALOGUE = Object.keys(ALBUMS);
+// What the rotation may play today: some albums wait for their day, and a single may never join.
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+const CATALOGUE = Object.keys(ALBUMS).filter((a) => inRotation(a, today));
 const A = CATALOGUE[0];
 const B = CATALOGUE[1];
 const C = CATALOGUE[2];

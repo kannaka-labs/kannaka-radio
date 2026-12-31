@@ -1526,6 +1526,7 @@ const programming = new ProgrammingSchedule({
   peaceOration: { composeAlbumNarration: (...args) => peaceOration.composeAlbumNarration(...args) },
   dataDir: path.join(BASE_DIR, "workspace"),
   showcaseStateFile: path.join(BASE_DIR, "workspace", "showcase-state.json"),
+  injectVoice: showIntroInject,
 });
 
 // Issue #426: Detect and log collisions between DAILY_SHOWCASES and PodcastScheduler airHours
@@ -1611,6 +1612,7 @@ const newsTeaser = new NewsTeaser({
   kannakabin: KANNAKA_BIN,
   voiceDJ,
   broadcast,
+  quiet: () => programming.wordsOnlyAiring(),
   dataDir: path.join(BASE_DIR, "workspace"),
 });
 newsTeaser.start();

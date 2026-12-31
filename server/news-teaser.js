@@ -198,6 +198,7 @@ class NewsTeaser {
     this._lastFired = loadState(this._stateFile);
     this._lastFingerprint = this._loadFingerprint();
     this._ticker = null;
+    this._quiet = typeof opts.quiet === "function" ? opts.quiet : null;
     this._preparingKey = null;
   }
 
@@ -231,6 +232,8 @@ class NewsTeaser {
 
   _tick() {
     if (!this._enabled || this._preparingKey) return;
+    // An album kept to its artist's words is not interrupted; the tease may still air later in its window.
+    if (this._quiet && this._quiet()) return;
 
     const chi = chicagoNow();
     const hour = chi.getHours();
