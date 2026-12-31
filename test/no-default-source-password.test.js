@@ -72,13 +72,19 @@ console.log("\nno-default-source-password.test.js");
   });
 
   await test("with the env var set, the source starts and connects with it", () => {
-    const urls = [];
-    const f = fresh("server/icecast-source.js", { ICECAST_SOURCE_PASSWORD: "pw-from-env" }, { spawn: (_bin, args) => { urls.push(args[args.length - 1]); return fakeChild(); } });
+    const urls = [], given = [];
+    const f = fresh("server/icecast-source.js", { ICECAST_SOURCE_PASSWORD: "pw-from-env" }, { spawn: (_bin, args, o) => {
+      urls.push(args[args.length - 1]);
+      const preset = args[args.indexOf("-fpre") + 1];
+      given.push(preset === "/dev/fd/3" ? fs.readFileSync(o.stdio[3], "utf8") : fs.readFileSync(preset, "utf8"));
+      return fakeChild();
+    } });
     try {
       const is = new f.mod.IcecastSource({ djEngine: { getCurrentTrack: () => null }, getMusicDir: () => ROOT });
       is._loop = async () => {};
       assert.strictEqual(is.start(), true);
-      assert.ok(/^icecast:\/\/source:pw-from-env@127\.0\.0\.1:8000\/stream$/.test(urls[0]), "the env password is used");
+      assert.deepStrictEqual(given, ["password=pw-from-env\n"], "the env password is used");
+      assert.strictEqual(urls[0], "icecast://source@127.0.0.1:8000/stream", "and is not on the command line");
       is._running = false;
     } finally { f.restore(); }
   });

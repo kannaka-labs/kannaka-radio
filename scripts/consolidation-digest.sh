@@ -57,9 +57,10 @@ if [ -n "$last_day" ] && [ -f "$HOME/.kannaka-flux.env" ]; then
     NS="${FLUX_NAMESPACE:-pure-jade}"
     TS="$(date -u +%s)000"
     PAYLOAD="{\"stream\":\"consolidation\",\"source\":\"consolidation-digest\",\"timestamp\":${TS},\"payload\":{\"entity_id\":\"${NS}/consolidation-digest\",\"properties\":{\"type\":\"digest\",\"night\":\"${last_day}\",\"memories\":${last_mem:-0},\"would_absorb\":${last_absorb:-0},\"projected\":${last_proj:-0},\"shortterm\":\"${last_st:-?}\",\"generated\":\"${NOW}\"}}}"
-    CODE="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$FURL/api/events" \
+    # The token goes by standard input: a command line can be read by every program on the machine.
+    CODE="$(printf 'Authorization: Bearer %s\n' "${FLUX_TOKEN:-}" | curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "$FURL/api/events" \
         -H 'Content-Type: application/json' \
-        -H "Authorization: Bearer ${FLUX_TOKEN:-}" \
+        -H @- \
         -d "$PAYLOAD" 2>/dev/null || echo 000)"
     echo "[consolidation-digest] flux POST → HTTP $CODE (night $last_day: $last_mem→$last_proj, absorb $last_absorb)"
 fi

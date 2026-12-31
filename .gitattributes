@@ -2,6 +2,9 @@ scripts/tv-publish.sh text eol=lf
 scripts/tv-catalogue.js text eol=lf
 # kannaka-art: qbraid_run.sh and kannaka_art.py are scp'd from the working tree to debain2/the GPU pod
 scripts/kannaka-art/** text eol=lf
+# Shell scripts keep Unix line endings in every checkout and `git archive`: bash cannot read the others.
+*.sh text eol=lf
+*.sh.example text eol=lf
 # Rules v2 (vendored from kannaka-labs/rogue-agent tools/grader-rules-v2.md): the confab
 # gate refuses to run unless it hashes to its frozen value, so never convert line endings.
 server/lib/confab/grader-rules-v2.md -text
