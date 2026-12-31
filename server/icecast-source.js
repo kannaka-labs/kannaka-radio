@@ -82,6 +82,27 @@ function id3v2Length(absPath) {
   }
 }
 
+/**
+ * The source password for ffmpeg, off its command line, which other programs on the machine can read. ffmpeg takes options
+ * from a preset file; this one is deleted before ffmpeg starts and reaches it as an open file (stdio 3).
+ * @returns {{ args: string[], stdio: number[], done: function }}
+ */
+function passwordPreset(password) {
+  if (/[\r\n]/.test(password)) throw new Error("the Icecast source password has a line break in it");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "icecast-"));
+  const file = path.join(dir, "source.ffpreset");
+  const gone = () => fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    fs.writeFileSync(file, `password=${password}\n`, { mode: 0o600 });
+    // Windows has no /dev/fd: there the file stays until the encoder has ended.
+    if (process.platform === "win32") return { args: ["-fpre", file], stdio: [], done: gone };
+    const fd = fs.openSync(file, "r");
+    gone();
+    let open = true;
+    return { args: ["-fpre", "/dev/fd/3"], stdio: [fd], done: () => { if (open) { open = false; fs.closeSync(fd); } } };
+  } catch (e) { gone(); throw e; }
+}
+
 const DEFAULTS = {
   icecastHost: "127.0.0.1",
   icecastPort: 8000,
@@ -410,7 +431,8 @@ class IcecastSource {
   // ── Internal ────────────────────────────────────────────────
 
   _spawnFfmpeg() {
-    const url = this._outputUrl || `icecast://${this._cfg.icecastUser}:${this._cfg.icecastPassword}@${this._cfg.icecastHost}:${this._cfg.icecastPort}${this._cfg.icecastMount}`;
+    const url = this._outputUrl || `icecast://${this._cfg.icecastUser}@${this._cfg.icecastHost}:${this._cfg.icecastPort}${this._cfg.icecastMount}`;
+    const secret = this._outputUrl ? { args: [], stdio: [], done() {} } : passwordPreset(String(this._cfg.icecastPassword));
     const args = [
       "-hide_banner",
       "-re",                              // realtime input throttling
@@ -433,10 +455,15 @@ class IcecastSource {
       // mount-level <public>1 in icecast.xml — so the flag must be set here for
       // the station to be discoverable in public radio directories.
       "-ice_public", "1",
+      ...secret.args,
       "-f", "mp3",
       url,
     ];
-    this._ffmpeg = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] });
+    try {
+      this._ffmpeg = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe", ...secret.stdio] });
+    } catch (e) { secret.done(); throw e; }
+    // ffmpeg has its own copy of the open file from here on.
+    if (secret.stdio.length) secret.done(); else this._ffmpeg.on("exit", secret.done);
     try { this._onEncoderStart(); } catch (_) {}
     this._ffmpeg.stderr.on("data", (chunk) => {
       const line = chunk.toString();
