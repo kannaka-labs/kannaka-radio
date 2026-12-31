@@ -900,6 +900,9 @@ class VoiceDJ {
     // the DJ stays silent and lets the user control the experience.
     const channel = this._getChannel();
     if (channel !== 'dj') return false;
+    // A song of a words-only album gets its own approved line before it. A talk
+    // segment takes that line's place at the next seam, so there is none here.
+    if (track && wordsOnly.isWordsOnly(track.album)) return false;
 
     this._tracksSinceLastTalk++;
     if (this._tracksSinceLastTalk >= this._nextTalkThreshold) {

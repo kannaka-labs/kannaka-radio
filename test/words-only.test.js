@@ -149,7 +149,9 @@ function dj() {
       const d = dj();
       list.forEach((title, i) => {
         const t = { title, album: name, trackNum: i + 1, totalTracks: list.length, file: `${name}/0${i + 1} - ${title}.mp3`, theme: a.notes };
-        const allowed = [`${title}. ${a.tracks[title]}`, `${name}. ${a.opening} ${title}. ${a.tracks[title]}`];
+        const own = `${title}. ${a.tracks[title]}`;
+        // A single is called by its name once.
+        const allowed = [own, `${name}. ${a.opening} ${title === name ? a.tracks[title] : own}`];
         for (let k = 0; k < 50; k++) assert.ok(allowed.includes(d._generateIntroText(t, k % 2 ? other : null)), title);
       });
     }
